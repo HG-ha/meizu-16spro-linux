@@ -1,33 +1,32 @@
 #!/usr/bin/env python3
 """
-Hardware button daemon for Meizu 16s Pro (m1973) on Mainline Linux 7.4.
+Hardware button daemon + Flagship OLED Quick-Action Power Sheet for Meizu 16s Pro (m1973).
 Reads real Linux evdev events from:
   - pm8941_pwrkey (KEY_POWER = 116)
   - pm8941_resin  (KEY_VOLUMEDOWN = 114)
   - gpio-keys     (KEY_VOLUMEUP = 115)
 
-Actions (honest & OLED-safe under simple-framebuffer):
-  - Power short press       : Toggle sleek OLED Power/Quick-Action menu
-                              (On-screen Keyboard, OLED Blackout Sleep, Reboot, Power Off)
+Features:
+  - Power short press       : Toggle sleek 2x2 OLED Control Sheet with live telemetry
+                              (触控键盘 / 纯黑息屏 / 重启手机 / 关机 + 关闭当前窗口)
   - Volume Up / Down        : Adjust tracked software volume (0-100%) + OLED toast HUD
-                              (also runs amixer/pactl if audio device is available)
-  - Vol Up + Vol Down chord : Toggle on-screen touch keyboard (onboard)
+                              (or wake from OLED blackout immediately)
+  - Vol Up + Vol Down chord : Toggle Onboard touch keyboard
+  - OLED Blackout           : Override-redirect POPUP painting pure #000000 above all panels
+                              with hidden cursor & 350ms touch debounce.
 """
 import glob
+import math
 import os
 import select
 import struct
 import subprocess
-import sys
 import threading
 import time
 
 os.environ.setdefault("DISPLAY", ":0")
 os.environ.setdefault("HOME", "/root")
 os.environ.setdefault("XDG_RUNTIME_DIR", "/tmp/runtime-root")
-os.environ.setdefault("LANG", "zh_CN.UTF-8")
-os.environ.setdefault("LC_ALL", "zh_CN.UTF-8")
-os.environ.setdefault("LANGUAGE", "zh_CN:zh")
 
 EVENT_FMT = "<qqHHi"
 EVENT_SIZE = struct.calcsize(EVENT_FMT)
@@ -92,7 +91,6 @@ def write_volume(val):
             f.write(str(val))
     except OSError:
         pass
-    # Forward to ALSA/PulseAudio if present later
     for cmd in (
         ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{val}%"],
         ["amixer", "-q", "sset", "Master", f"{val}%"],
@@ -104,7 +102,54 @@ def write_volume(val):
     return val
 
 
+def read_telemetry():
+    # Live honest telemetry (never fakes missing sensors)
+    ram_txt = "--"
+    try:
+        info = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2:
+                    info[parts[0].rstrip(":")] = int(parts[1])
+        tot = info.get("MemTotal", 0)
+        avail = info.get("MemAvailable", 0)
+        if tot > 0:
+            used_gb = (tot - avail) / 1048576.0
+            tot_gb = tot / 1048576.0
+            ram_txt = f"内存 {used_gb:.1f}/{tot_gb:.1f}G"
+    except Exception:
+        pass
+
+    up_txt = "--"
+    try:
+        with open("/proc/uptime") as f:
+            sec = int(float(f.read().split()[0]))
+        h, m = divmod(sec // 60, 60)
+        up_txt = f"运行 {h}h{m}m" if h else f"运行 {m}m"
+    except Exception:
+        pass
+
+    temp_txt = None
+    for tp in sorted(glob.glob("/sys/class/thermal/thermal_zone*/temp")):
+        try:
+            with open(tp) as f:
+                mv = int(f.read().strip())
+            c = mv / 1000.0 if mv > 200 else float(mv)
+            if 10.0 < c < 110.0:
+                temp_txt = f"{c:.0f}°C"
+                break
+        except Exception:
+            continue
+
+    items = [ram_txt, up_txt]
+    if temp_txt:
+        items.append(f"温度 {temp_txt}")
+    return items
+
+
 def run_ui():
+    import cairo
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
@@ -112,145 +157,150 @@ def run_ui():
 
     css = b"""
     window.hud-pill {
-        background-color: #080E1B;
-        border: 2px solid #34D399;
-        border-radius: 0px;
+        background-color: #090D16;
+        border: 1px solid #2A3B55;
+        color: #F8FAFC;
     }
     window.hud-pill.composited {
-        background-color: rgba(8, 14, 27, 0.94);
-        border: 1px solid rgba(52, 211, 153, 0.65);
+        background-color: rgba(9, 13, 22, 0.94);
         border-radius: 22px;
     }
-    window.power-menu {
-        background-color: #070C17;
-        border: 2px solid #263B59;
-        border-radius: 0px;
+    window.power-sheet {
+        background-color: #0A0E17;
+        border: 1px solid #243044;
     }
-    window.power-menu.composited {
-        background-color: rgba(7, 12, 23, 0.96);
-        border: 1px solid rgba(96, 165, 250, 0.45);
-        border-radius: 26px;
+    window.power-sheet.composited {
+        background-color: rgba(10, 14, 23, 0.96);
+        border-radius: 30px;
     }
     window.blackout {
         background-color: #000000;
     }
     label.hud-text {
-        color: #F8FAFC;
-        font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 16px;
-        font-weight: bold;
-    }
-    label.menu-title {
         color: #F1F5F9;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 16px;
+        font-size: 15px;
         font-weight: bold;
     }
-    label.menu-subtitle {
-        color: #64748B;
-        font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", sans-serif;
+    label.sheet-brand {
+        color: #F8FAFC;
+        font-family: "Noto Sans CJK SC", sans-serif;
+        font-size: 17px;
+        font-weight: bold;
+    }
+    label.sheet-meta {
+        color: #7D8DA4;
+        font-family: "Noto Sans CJK SC", sans-serif;
         font-size: 11px;
     }
-    separator.menu-sep {
-        background-color: #1B2840;
-        min-height: 1px;
-        margin: 4px 0 6px 0;
-    }
-    button.menu-btn {
-        background: #101A2D;
-        color: #F8FAFC;
-        border: 1px solid #263854;
-        border-radius: 16px;
-        padding: 16px 22px;
+    label.chip {
+        background-color: #111827;
+        border: 1px solid #1F2B3E;
+        border-radius: 12px;
+        color: #CBD5E1;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 15px;
+        font-size: 11px;
+        padding: 4px 11px;
+    }
+    label.tile-title {
+        color: #F1F5F9;
+        font-family: "Noto Sans CJK SC", sans-serif;
+        font-size: 13px;
         font-weight: bold;
+    }
+    label.tile-sub {
+        color: #8192A8;
+        font-family: "Noto Sans CJK SC", sans-serif;
+        font-size: 10px;
+    }
+    button.tile {
+        background-color: #101724;
+        background-image: none;
+        border: 1px solid #1F2C40;
+        border-radius: 20px;
+        padding: 20px 14px 18px 14px;
         box-shadow: none;
         text-shadow: none;
     }
-    button.menu-btn:hover,
-    button.menu-btn:active {
-        background: #15313A;
+    button.tile-osk {
+        border-color: #1F4E4A;
+        background-color: #0C1E21;
+    }
+    button.tile-osk:active, button.tile-osk:hover {
+        background-color: #113034;
         border-color: #34D399;
-        color: #ECFDF5;
     }
-    button.accent-btn {
-        background: #0D2629;
-        color: #ECFDF5;
-        border: 1px solid #34D399;
-        border-radius: 16px;
-        padding: 16px 22px;
-        font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 15px;
-        font-weight: bold;
-        box-shadow: none;
-        text-shadow: none;
+    button.tile-sleep {
+        border-color: #253A63;
+        background-color: #0E182B;
     }
-    button.accent-btn:hover,
-    button.accent-btn:active {
-        background: #143B3F;
-        border-color: #6EE7B7;
-    }
-    button.sleep-btn {
-        background: #121B33;
-        color: #E0F2FE;
-        border: 1px solid #3B82F6;
-        border-radius: 16px;
-        padding: 16px 22px;
-        font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 15px;
-        font-weight: bold;
-        box-shadow: none;
-        text-shadow: none;
-    }
-    button.sleep-btn:hover,
-    button.sleep-btn:active {
-        background: #1B294B;
+    button.tile-sleep:active, button.tile-sleep:hover {
+        background-color: #162647;
         border-color: #60A5FA;
     }
-    button.danger-btn {
-        background: #2C1119;
-        color: #FEE2E2;
-        border: 1px solid #F87171;
+    button.tile-reboot {
+        border-color: #4E3B1B;
+        background-color: #1D170E;
+    }
+    button.tile-reboot:active, button.tile-reboot:hover {
+        background-color: #312512;
+        border-color: #FBBF24;
+    }
+    button.tile-power {
+        border-color: #5B232B;
+        background-color: #211014;
+    }
+    button.tile-power:active, button.tile-power:hover {
+        background-color: #38171E;
+        border-color: #F87171;
+    }
+    button.bar-btn {
+        background-color: #101724;
+        background-image: none;
+        border: 1px solid #1F2C40;
         border-radius: 16px;
-        padding: 16px 22px;
+        color: #E2E8F0;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 15px;
+        font-size: 13px;
         font-weight: bold;
+        padding: 13px 18px;
         box-shadow: none;
         text-shadow: none;
     }
-    button.danger-btn:hover,
-    button.danger-btn:active {
-        background: #451A25;
-        border-color: #FCA5A5;
+    button.bar-btn:hover, button.bar-btn:active {
+        background-color: #192438;
+        border-color: #475569;
     }
-    button.cancel-btn {
-        background: #0B111E;
+    button.bar-cancel {
+        background-color: #070A11;
+        background-image: none;
+        border: 1px solid #1B2536;
+        border-radius: 16px;
         color: #94A3B8;
-        border: 1px solid #1E293B;
-        border-radius: 16px;
-        padding: 14px 20px;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 14px;
+        font-size: 13px;
         font-weight: bold;
+        padding: 12px 18px;
         box-shadow: none;
         text-shadow: none;
     }
-    button.cancel-btn:hover,
-    button.cancel-btn:active {
-        background: #141E30;
+    button.bar-cancel:hover, button.bar-cancel:active {
+        background-color: #121A2A;
         color: #E2E8F0;
     }
+    separator.sheet-sep {
+        background-color: #1B2536;
+        min-height: 1px;
+    }
     progressbar trough {
-        min-height: 10px;
-        border-radius: 5px;
-        background-color: #1B273C;
+        min-height: 8px;
+        border-radius: 4px;
+        background-color: #1A2436;
     }
     progressbar progress {
-        min-height: 10px;
-        border-radius: 5px;
-        background-image: linear-gradient(90deg, #10B981, #22D3EE);
+        min-height: 8px;
+        border-radius: 4px;
+        background-image: linear-gradient(90deg, #34D399, #38BDF8);
     }
     """
     provider = Gtk.CssProvider()
@@ -262,15 +312,81 @@ def run_ui():
 
     def apply_surface_mode(win):
         if screen is not None and screen.is_composited():
-            visual = screen.get_rgba_visual()
-            if visual is not None:
-                win.set_visual(visual)
+            vis = screen.get_rgba_visual()
+            if vis is not None:
+                win.set_visual(vis)
                 win.set_app_paintable(True)
                 win.get_style_context().add_class("composited")
 
-    state = {"toast_timer": None, "blackout": None, "menu": None, "vol": read_volume()}
+    def make_vector_icon(kind, color_rgb, bg_rgb):
+        da = Gtk.DrawingArea()
+        da.set_size_request(56, 56)
 
-    # Toast HUD window
+        def on_draw(_w, cr):
+            cr.set_antialias(cairo.ANTIALIAS_BEST)
+            cx, cy = 28.0, 28.0
+            # Soft tinted circular medallion
+            cr.set_source_rgba(*bg_rgb, 0.95)
+            cr.arc(cx, cy, 24.0, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgba(*color_rgb, 0.28)
+            cr.set_line_width(1.4)
+            cr.arc(cx, cy, 24.0, 0, 2 * math.pi)
+            cr.stroke()
+
+            cr.set_source_rgba(*color_rgb, 1.0)
+            cr.set_line_width(2.2)
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+
+            if kind == "osk":
+                # Clean rounded keyboard outline + key dots
+                x0, y0, w, h, r = cx - 12, cy - 8, 24, 16, 3.0
+                cr.new_sub_path()
+                cr.arc(x0 + w - r, y0 + r, r, -math.pi / 2, 0)
+                cr.arc(x0 + w - r, y0 + h - r, r, 0, math.pi / 2)
+                cr.arc(x0 + r, y0 + h - r, r, math.pi / 2, math.pi)
+                cr.arc(x0 + r, y0 + r, r, math.pi, 3 * math.pi / 2)
+                cr.close_path()
+                cr.stroke()
+                for kx in (-7, -2.5, 2.5, 7):
+                    cr.move_to(cx + kx, cy - 2.5)
+                    cr.line_to(cx + kx, cy - 2.5)
+                cr.stroke()
+                cr.move_to(cx - 6.5, cy + 3.0)
+                cr.line_to(cx + 6.5, cy + 3.0)
+                cr.stroke()
+            elif kind == "sleep":
+                # Crisp crescent moon
+                cr.arc(cx + 1.5, cy, 9.5, math.radians(52), math.radians(312))
+                cr.arc_negative(cx + 5.8, cy - 2.2, 7.6, math.radians(280), math.radians(82))
+                cr.close_path()
+                cr.stroke()
+            elif kind == "reboot":
+                # Circular arrow
+                cr.arc(cx, cy, 9.5, math.radians(-55), math.radians(235))
+                cr.stroke()
+                ax = cx + 9.5 * math.cos(math.radians(-55))
+                ay = cy + 9.5 * math.sin(math.radians(-55))
+                cr.move_to(ax - 5.2, ay - 0.8)
+                cr.line_to(ax + 0.5, ay + 1.0)
+                cr.line_to(ax - 0.8, ay - 4.8)
+                cr.stroke()
+            elif kind == "power":
+                # Classic hardware power glyph
+                cr.arc(cx, cy + 1.0, 9.5, math.radians(-52), math.radians(232))
+                cr.stroke()
+                cr.move_to(cx, cy - 11.0)
+                cr.line_to(cx, cy - 0.5)
+                cr.stroke()
+            return False
+
+        da.connect("draw", on_draw)
+        return da
+
+    state = {"toast_timer": None, "blackout": None, "blackout_at": 0.0, "menu": None, "vol": read_volume()}
+
+    # Toast HUD pill
     toast = Gtk.Window(type=Gtk.WindowType.POPUP)
     toast.get_style_context().add_class("hud-pill")
     apply_surface_mode(toast)
@@ -285,7 +401,7 @@ def run_ui():
     tlabel = Gtk.Label(label="")
     tlabel.get_style_context().add_class("hud-text")
     tbar = Gtk.ProgressBar()
-    tbar.set_size_request(340, 12)
+    tbar.set_size_request(320, 10)
     tbox.pack_start(tlabel, False, False, 0)
     tbox.pack_start(tbar, False, False, 0)
     toast.add(tbox)
@@ -307,7 +423,7 @@ def run_ui():
             tbar.hide()
         w, _ = toast.get_size()
         sw = screen.get_width() if screen is not None else 1080
-        toast.move((sw - max(w, 400)) // 2, 112)
+        toast.move((sw - max(w, 380)) // 2, 100)
         if state["toast_timer"] is not None:
             GLib.source_remove(state["toast_timer"])
         state["toast_timer"] = GLib.timeout_add(1600, hide_toast)
@@ -315,6 +431,10 @@ def run_ui():
     def toggle_osk(*_):
         inject_dbus_env()
         subprocess.Popen(["/usr/local/bin/toggle_osk.sh"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def close_active_win(*_):
+        close_menu()
+        subprocess.Popen(["xdotool", "getactivewindow", "windowclose"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def close_menu(*_):
         if state["menu"] is not None:
@@ -335,8 +455,6 @@ def run_ui():
             state["blackout"].destroy()
             state["blackout"] = None
             return
-        # Use POPUP (X11 override-redirect) so the pure-black layer covers 100% of
-        # 1080x2232 ABOVE xfce4-panel top bar, bottom dock, menus, and Onboard keyboard.
         sw = screen.get_width() if screen is not None else 1080
         sh = screen.get_height() if screen is not None else 2232
         win = Gtk.Window(type=Gtk.WindowType.POPUP)
@@ -352,10 +470,12 @@ def run_ui():
             | Gdk.EventMask.TOUCH_MASK
             | Gdk.EventMask.KEY_PRESS_MASK
         )
+
         def on_draw(_w, cr):
             cr.set_source_rgb(0.0, 0.0, 0.0)
             cr.paint()
             return True
+
         win.connect("draw", on_draw)
         win.connect("button-press-event", lambda *_: (wake_blackout(), True)[1])
         win.connect("touch-event", lambda *_: (wake_blackout(), True)[1])
@@ -371,6 +491,25 @@ def run_ui():
         win.present()
         state["blackout"] = win
 
+    def make_tile(icon_kind, color_rgb, bg_rgb, title, sub, css_cls, cb):
+        btn = Gtk.Button()
+        btn.get_style_context().add_class("tile")
+        btn.get_style_context().add_class(css_cls)
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        vbox.set_halign(Gtk.Align.CENTER)
+        icon = make_vector_icon(icon_kind, color_rgb, bg_rgb)
+        icon.set_halign(Gtk.Align.CENTER)
+        l_title = Gtk.Label(label=title)
+        l_title.get_style_context().add_class("tile-title")
+        l_sub = Gtk.Label(label=sub)
+        l_sub.get_style_context().add_class("tile-sub")
+        vbox.pack_start(icon, False, False, 2)
+        vbox.pack_start(l_title, False, False, 0)
+        vbox.pack_start(l_sub, False, False, 0)
+        btn.add(vbox)
+        btn.connect("clicked", cb)
+        return btn
+
     def toggle_power_menu():
         if state["blackout"] is not None:
             wake_blackout()
@@ -379,43 +518,88 @@ def run_ui():
             close_menu()
             return
         win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-        win.get_style_context().add_class("power-menu")
+        win.get_style_context().add_class("power-sheet")
         apply_surface_mode(win)
         win.set_decorated(False)
         win.set_keep_above(True)
         win.set_skip_taskbar_hint(True)
         win.set_position(Gtk.WindowPosition.CENTER)
-        win.set_size_request(660, -1)
+        win.set_size_request(700, -1)
 
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=13)
-        box.set_margin_start(30)
-        box.set_margin_end(30)
-        box.set_margin_top(26)
-        box.set_margin_bottom(26)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        root.set_margin_start(32)
+        root.set_margin_end(32)
+        root.set_margin_top(28)
+        root.set_margin_bottom(28)
 
-        title = Gtk.Label(label="魅族 16s Pro · Linux 7.4")
-        title.get_style_context().add_class("menu-title")
-        subtitle = Gtk.Label(label="SM8150-AC · 原生主线内核")
-        subtitle.get_style_context().add_class("menu-subtitle")
+        # Header
+        hdr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        l_brand = Gtk.Label(label="魅族 16s Pro")
+        l_brand.get_style_context().add_class("sheet-brand")
+        l_meta = Gtk.Label(label="MAINLINE LINUX 7.4  ·  SM8150-AC")
+        l_meta.get_style_context().add_class("sheet-meta")
+        hdr.pack_start(l_brand, False, False, 0)
+        hdr.pack_start(l_meta, False, False, 0)
+        root.pack_start(hdr, False, False, 0)
+
+        # Live telemetry chips
+        chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        chips.set_halign(Gtk.Align.CENTER)
+        for text in read_telemetry():
+            cl = Gtk.Label(label=text)
+            cl.get_style_context().add_class("chip")
+            chips.pack_start(cl, False, False, 0)
+        root.pack_start(chips, False, False, 2)
+
         sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-        sep.get_style_context().add_class("menu-sep")
-        box.pack_start(title, False, False, 0)
-        box.pack_start(subtitle, False, False, 0)
-        box.pack_start(sep, False, False, 2)
+        sep.get_style_context().add_class("sheet-sep")
+        root.pack_start(sep, False, False, 0)
 
-        def mk_btn(label, cls, cb):
-            b = Gtk.Button(label=label)
-            b.get_style_context().add_class(cls)
-            b.connect("clicked", cb)
-            box.pack_start(b, False, False, 0)
+        # Tactile 2x2 action grid
+        grid = Gtk.Grid()
+        grid.set_row_spacing(14)
+        grid.set_column_spacing(14)
+        grid.set_column_homogeneous(True)
+        grid.set_row_homogeneous(True)
 
-        mk_btn("唤起 / 隐藏触控键盘", "accent-btn", lambda *_: (close_menu(), toggle_osk()))
-        mk_btn("OLED 纯黑息屏（点按或按电源键唤醒）", "sleep-btn", enter_blackout)
-        mk_btn("重启手机 (Reboot)", "menu-btn", lambda *_: subprocess.Popen(["/sbin/reboot"]))
-        mk_btn("关机 (Power Off)", "danger-btn", lambda *_: subprocess.Popen(["/sbin/poweroff"]))
-        mk_btn("取消", "cancel-btn", close_menu)
+        t_osk = make_tile(
+            "osk", (0.20, 0.83, 0.60), (0.06, 0.19, 0.18),
+            "触控键盘", "唤起 / 隐藏", "tile-osk",
+            lambda *_: (close_menu(), toggle_osk()),
+        )
+        t_sleep = make_tile(
+            "sleep", (0.38, 0.65, 0.98), (0.08, 0.14, 0.27),
+            "纯黑息屏", "点按或按键唤醒", "tile-sleep",
+            enter_blackout,
+        )
+        t_reboot = make_tile(
+            "reboot", (0.98, 0.75, 0.14), (0.20, 0.15, 0.06),
+            "重启手机", "Reboot", "tile-reboot",
+            lambda *_: subprocess.Popen(["/sbin/reboot"]),
+        )
+        t_power = make_tile(
+            "power", (0.97, 0.44, 0.44), (0.24, 0.09, 0.12),
+            "关机", "Power Off", "tile-power",
+            lambda *_: subprocess.Popen(["/sbin/poweroff"]),
+        )
+        grid.attach(t_osk, 0, 0, 1, 1)
+        grid.attach(t_sleep, 1, 0, 1, 1)
+        grid.attach(t_reboot, 0, 1, 1, 1)
+        grid.attach(t_power, 1, 1, 1, 1)
+        root.pack_start(grid, False, False, 2)
 
-        win.add(box)
+        # Quick safe window close (replaces tiny x buttons on top bar!)
+        b_close = Gtk.Button(label="关闭当前窗口")
+        b_close.get_style_context().add_class("bar-btn")
+        b_close.connect("clicked", close_active_win)
+        root.pack_start(b_close, False, False, 0)
+
+        b_cancel = Gtk.Button(label="取消")
+        b_cancel.get_style_context().add_class("bar-cancel")
+        b_cancel.connect("clicked", close_menu)
+        root.pack_start(b_cancel, False, False, 0)
+
+        win.add(root)
         win.connect("destroy", lambda *_: state.__setitem__("menu", None))
         win.show_all()
         state["menu"] = win
@@ -425,7 +609,6 @@ def run_ui():
             print("[hw-btn] KEY_POWER", flush=True)
             GLib.idle_add(toggle_power_menu)
         elif state["blackout"] is not None:
-            # Any volume key while blacked out wakes screen immediately
             GLib.idle_add(wake_blackout)
         elif code == KEY_VOLUMEUP:
             state["vol"] = write_volume(state["vol"] + 5)
@@ -438,7 +621,7 @@ def run_ui():
         elif code == -1:
             print("[hw-btn] VOL CHORD -> toggle OSK", flush=True)
             GLib.idle_add(toggle_osk)
-            GLib.idle_add(show_toast, "已切换触控键盘", None)
+            GLib.idle_add(show_toast, "切换触控键盘", None)
 
     def reader():
         devs = {}
