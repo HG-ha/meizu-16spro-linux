@@ -18,6 +18,12 @@ mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null || true
 TTY="/dev/tty0"
 [ -c "$TTY" ] || TTY="/dev/console"
 
+# Wait briefly for UFS and USB dwc3 asynchronous probes to complete
+for i in 1 2 3 4 5; do
+    [ -e /dev/sda ] && [ -n "$(ls /sys/class/udc 2>/dev/null)" ] && break
+    sleep 1
+done
+
 exec >"$TTY" 2>&1
 clear 2>/dev/null || true
 
@@ -27,8 +33,9 @@ echo "=================================================="
 echo "Kernel : $(uname -a)"
 echo "CPUs   : $(grep -c '^processor' /proc/cpuinfo)"
 echo "Memory : $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr '\n' ' ')"
-echo "Block  : $(ls /dev/sd* 2>/dev/null | tr '\n' ' ')"
+echo "Block  : $(ls /dev/sd? 2>/dev/null | tr '\n' ' ')"
 echo "FB/DRM : $(ls /dev/fb* /dev/dri/* 2>/dev/null | tr '\n' ' ')"
+echo "UDC    : $(ls /sys/class/udc 2>/dev/null | tr '\n' ' ')"
 echo "--------------------------------------------------"
 
 # Bring up USB gadget networking (RNDIS for Windows + ECM for Linux/macOS)
@@ -49,8 +56,16 @@ setup_usb_gadget() {
     echo "RNDIS" > "$G/configs/c.1/strings/0x409/configuration"
     echo 250 > "$G/configs/c.1/MaxPower"
 
+    # Windows auto-loads Remote NDIS driver via MSFT100 OS descriptors
+    echo 1 > "$G/os_desc/use"
+    echo 0xcd > "$G/os_desc/b_vendor_code"
+    echo MSFT100 > "$G/os_desc/qw_sign"
+
     mkdir -p "$G/functions/rndis.usb0"
+    echo RNDIS > "$G/functions/rndis.usb0/os_desc/interface.rndis/compatible_id"
+    echo 5162001 > "$G/functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id"
     ln -sf "$G/functions/rndis.usb0" "$G/configs/c.1/"
+    ln -sf "$G/configs/c.1" "$G/os_desc/"
 
     # Find UDC controller (a600000.dwc3)
     local UDC
