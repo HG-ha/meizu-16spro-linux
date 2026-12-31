@@ -392,11 +392,23 @@ window.xfce4-panel,
     margin-right: 88px;
 }
 
-/* Tasklist pills: dark emerald active highlight instead of harsh white box */
+/* Tasklist pills: dark emerald active highlight, exact centered icon (no hidden label-gap drift!) */
 .xfce4-panel .tasklist button {
     background-color: #0D1525;
     border: 1px solid #1E2D45;
     color: #CBD5E1;
+    padding: 0 6px;
+    min-width: 52px;
+}
+
+.xfce4-panel .tasklist button > box {
+    padding: 0;
+    margin: 0;
+}
+
+.xfce4-panel .tasklist button image {
+    margin: 0;
+    padding: 0;
 }
 
 .xfce4-panel .tasklist button:checked,
