@@ -56,11 +56,6 @@
 		#size-cells = <2>;
 		ranges;
 
-		hyp_mem: hyp@85700000 {
-			reg = <0x0 0x85700000 0x0 0x00600000>;
-			no-map;
-		};
-
 		xbl_aop_mem: xbl-aop@85e00000 {
 			reg = <0x0 0x85e00000 0x0 0x00140000>;
 			no-map;
@@ -71,73 +66,13 @@
 			no-map;
 		};
 
-		camera_mem: camera@8b700000 {
-			reg = <0x0 0x8b700000 0x0 0x00500000>;
-			no-map;
-		};
-
 		wlan_fw_mem: wlan-fw@8bc00000 {
 			reg = <0x0 0x8bc00000 0x0 0x00180000>;
 			no-map;
 		};
 
-		npu_mem: npu@8bd80000 {
-			reg = <0x0 0x8bd80000 0x0 0x00080000>;
-			no-map;
-		};
-
-		adsp_mem: adsp@8be00000 {
-			reg = <0x0 0x8be00000 0x0 0x01a00000>;
-			no-map;
-		};
-
-		mpss_mem: mpss@8d800000 {
-			reg = <0x0 0x8d800000 0x0 0x09600000>;
-			no-map;
-		};
-
-		venus_mem: venus@96e00000 {
-			reg = <0x0 0x96e00000 0x0 0x00500000>;
-			no-map;
-		};
-
-		slpi_mem: slpi@97300000 {
-			reg = <0x0 0x97300000 0x0 0x01400000>;
-			no-map;
-		};
-
-		ipa_fw_mem: ipa-fw@98700000 {
-			reg = <0x0 0x98700000 0x0 0x00010000>;
-			no-map;
-		};
-
-		ipa_gsi_mem: ipa-gsi@98710000 {
-			reg = <0x0 0x98710000 0x0 0x00005000>;
-			no-map;
-		};
-
-		gpu_mem: gpu@98715000 {
-			reg = <0x0 0x98715000 0x0 0x00002000>;
-			no-map;
-		};
-
-		spss_mem: spss@98800000 {
-			reg = <0x0 0x98800000 0x0 0x00100000>;
-			no-map;
-		};
-
-		cdsp_mem: cdsp@98900000 {
-			reg = <0x0 0x98900000 0x0 0x01400000>;
-			no-map;
-		};
-
 		cont_splash_region: cont-splash@9c000000 {
 			reg = <0x0 0x9c000000 0x0 0x02400000>;
-			no-map;
-		};
-
-		qseecom_mem: qseecom@9e400000 {
-			reg = <0x0 0x9e400000 0x0 0x01400000>;
 			no-map;
 		};
 
