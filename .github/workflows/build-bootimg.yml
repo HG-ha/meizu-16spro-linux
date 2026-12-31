@@ -23,9 +23,9 @@ jobs:
             device-tree-compiler cpio gzip busybox-static \
             python3 curl git xz-utils make kmod mkbootimg
 
-      - name: Fetch sm8150-mainlining/linux (6.14)
+      - name: Fetch upstream torvalds/linux (v7.4)
         run: |
-          git clone --depth 1 --branch 6.14 https://github.com/sm8150-mainlining/linux.git linux-src
+          git clone --depth 1 --branch v7.4 https://github.com/torvalds/linux.git linux-src
 
       - name: Inject m1973 DTS and kernel config
         run: |

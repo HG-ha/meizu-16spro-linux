@@ -1,6 +1,6 @@
 # Meizu 16s Pro (`m1973`) Mainline Linux Port
 
-本项目为 **魅族 16s Pro（Qualcomm SM8150-AC / `meizu16sPro` / `m1973`）** 的原生裸机 **Mainline Linux 6.14** 移植工程。
+本项目为 **魅族 16s Pro（Qualcomm SM8150-AC / `meizu16sPro` / `m1973`）** 的原生裸机 **Mainline Linux 7.4** 移植工程。
 
 ## 硬件基准（从真机 `/sys/firmware/devicetree/base` 提取）
 - **SoC**: Qualcomm SDM855+ (`sm8150-ac`)
@@ -13,7 +13,7 @@
 - **Touch / Audio / BT**: `gt9886` / `cs48l32` / `cherokee` (WCN3990)
 
 ## 阶段规划
-- **Phase 1（当前）**：通过 GitHub Actions 编译 `sm8150-mainlining/linux` (6.14) + `sm8150-meizu-m1973.dtb` + BusyBox initramfs，打包为 `out/boot-meizu-m1973-linux.img`。使用 **`fastboot boot`** 临时从内存启动（**不擦写任何手机分区**），点亮 `simple-framebuffer` 并拉起 USB RNDIS 网络（`172.16.42.1`）+ Telnet shell。
+- **Phase 1（当前）**：通过 GitHub Actions 编译 `torvalds/linux` `v7.4` + `sm8150-meizu-m1973.dtb` + BusyBox initramfs，打包为 `out/boot-meizu-m1973-linux.img`。使用 **`fastboot boot`** 临时从内存启动（**不擦写任何手机分区**），点亮 `simple-framebuffer` 并拉起 USB RNDIS 网络（`172.16.42.1`）+ Telnet shell。
 - **Phase 2（下一步）**：接入主线 `panel-samsung-sofef00` DRM 驱动、`gt9886` 触控、`ath10k` WCN3990 Wi-Fi，构建完整 **Debian Trixie / postmarketOS GUI rootfs**（Phosh / XFCE4），并写入独立分区实现真机直启。
 
 ## 安全测试命令（不破坏 Android）
