@@ -28,6 +28,16 @@ docker run --rm --platform linux/arm64 \
       xfce4 xfce4-terminal \
       onboard xdotool py3-gobject3 \
       chromium chromium-lang \
+      networkmanager networkmanager-wifi networkmanager-tui network-manager-applet networkmanager-lang \
+      wpa_supplicant wireless-regdb iw rmtfs tqftpserv \
+      linux-firmware-ath10k linux-firmware-qca \
+      bluez blueman blueman-lang \
+      pipewire wireplumber pipewire-pulse pavucontrol pavucontrol-lang xfce4-pulseaudio-plugin \
+      xfce4-taskmanager xfce4-taskmanager-lang \
+      xfce4-screenshooter xfce4-screenshooter-lang \
+      xfce4-notifyd xfce4-notifyd-lang \
+      mousepad mousepad-lang ristretto ristretto-lang \
+      file-roller file-roller-lang 7zip \
       musl-locales musl-locales-lang tzdata \
       gtk+3.0-lang exo-lang libxfce4ui-lang libxfce4util-lang \
       xfce4-panel-lang xfce4-session-lang xfce4-terminal-lang \
@@ -158,8 +168,63 @@ XCONF
     cp /tools/toggle_osk.sh /usr/local/bin/toggle_osk.sh
     cp /tools/hw_buttons.py /usr/local/bin/hw_buttons.py
     cp /tools/gen_wallpaper.py /usr/local/bin/gen_wallpaper.py
+    cp /tools/extract_firmware.sh /usr/local/bin/extract_firmware.sh
+    cp /tools/start_services.sh /usr/local/bin/start_services.sh
     cp /tools/rice_desktop.sh /usr/local/bin/rice_desktop.sh
-    chmod +x /usr/local/bin/gt9886_touch.py /usr/local/bin/toggle_osk.sh /usr/local/bin/hw_buttons.py /usr/local/bin/gen_wallpaper.py /usr/local/bin/rice_desktop.sh
+    chmod +x /usr/local/bin/gt9886_touch.py /usr/local/bin/toggle_osk.sh /usr/local/bin/hw_buttons.py /usr/local/bin/gen_wallpaper.py /usr/local/bin/extract_firmware.sh /usr/local/bin/start_services.sh /usr/local/bin/rice_desktop.sh
+
+    # Convenience settings shortcuts in Applications menu / App Finder
+    cat >/usr/share/applications/m1973-wifi.desktop <<DESK
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Wi-Fi & 网络设置
+Name[zh_CN]=Wi-Fi 与网络设置
+Comment=管理 Wi-Fi 与网络连接 (NetworkManager)
+Exec=nm-connection-editor
+Icon=network-wireless
+Terminal=false
+Categories=Settings;Network;
+DESK
+
+    cat >/usr/share/applications/m1973-bluetooth.desktop <<DESK
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=蓝牙设备
+Name[zh_CN]=蓝牙设备
+Comment=配对和管理蓝牙设备 (Blueman)
+Exec=blueman-manager
+Icon=bluetooth
+Terminal=false
+Categories=Settings;HardwareSettings;
+DESK
+
+    cat >/usr/share/applications/m1973-sound.desktop <<DESK
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=声音与音量
+Name[zh_CN]=声音与音量控制
+Comment=音频输入输出与音量管理 (PulseAudio/PipeWire)
+Exec=pavucontrol
+Icon=audio-volume-high
+Terminal=false
+Categories=Settings;AudioVideo;
+DESK
+
+    # NetworkManager configuration: use wpa_supplicant, do not touch usb0 gadget!
+    mkdir -p /etc/NetworkManager/conf.d
+    cat >/etc/NetworkManager/conf.d/10-m1973.conf <<NMCFG
+[main]
+plugins=keyfile
+
+[device]
+wifi.backend=wpa_supplicant
+
+[keyfile]
+unmanaged-devices=interface-name:usb0
+NMCFG
 
     # Desktop entries for Keyboard toggle & Power Menu
     mkdir -p /usr/share/applications
@@ -213,8 +278,10 @@ Categories=Network;WebBrowser;
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 DESK
     # Ensure stock chromium.desktop also uses our --no-sandbox bare-metal wrapper
-    [ -f /usr/share/applications/chromium.desktop ] && \
-      sed -i 's|^Exec=/usr/bin/chromium|Exec=/usr/local/bin/chrome|g; s|^Exec=chromium|Exec=/usr/local/bin/chrome|g' /usr/share/applications/chromium.desktop || true
+    if [ -f /usr/share/applications/chromium.desktop ]; then
+      sed -i "s|^Exec=/usr/bin/chromium|Exec=/usr/local/bin/chrome|g" /usr/share/applications/chromium.desktop
+      sed -i "s|^Exec=chromium|Exec=/usr/local/bin/chrome|g" /usr/share/applications/chromium.desktop
+    fi
     # Set default XFCE WebBrowser helper to /usr/local/bin/chrome
     mkdir -p /root/.config/xfce4/helpers
     cat >/root/.config/xfce4/helpers.rc <<HLP

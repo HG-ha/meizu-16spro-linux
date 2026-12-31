@@ -665,4 +665,15 @@ xfce4-panel >/dev/null 2>&1 &
 sleep 1.2
 xfdesktop --reload >/dev/null 2>&1 || true
 xfce4-terminal --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=74x30+112+160 -e "sh -c 'fastfetch; echo; echo \"[OK] 触控键盘: 点击底部 Dock 键盘图标 或 音量+ & 音量-\"; echo \"[OK] 实体按键: 短按电源开菜单 / 音量键调音量 HUD\"; echo \"[OK] 远程登录: ssh root@172.16.42.1 (密码: linux)\"; exec sh'" >/dev/null 2>&1 &
+
+# Launch tray applets (Wi-Fi / Bluetooth / Notifications) if installed
+if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
+    nohup nm-applet >/tmp/nm-applet.log 2>&1 &
+fi
+if command -v blueman-applet >/dev/null 2>&1 && ! pgrep -x blueman-applet >/dev/null 2>&1; then
+    nohup blueman-applet >/tmp/blueman-applet.log 2>&1 &
+fi
+if [ -x /usr/lib/xfce4/notifyd/xfce4-notifyd ] && ! pgrep -x xfce4-notifyd >/dev/null 2>&1; then
+    nohup /usr/lib/xfce4/notifyd/xfce4-notifyd >/tmp/notifyd.log 2>&1 &
+fi
 echo "RICE_AURORA_OK"

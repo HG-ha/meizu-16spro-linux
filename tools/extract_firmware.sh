@@ -1,0 +1,65 @@
+#!/bin/sh
+# Read-only extraction of real Meizu 16s Pro (m1973) firmware from stock partitions
+# into rootfs /lib/firmware (never writes to /dev/sde4 or /dev/sda20).
+set -e
+
+TARGET="${1:-/}"
+MODEM_MNT=/tmp/m1973_modem_ro
+VENDOR_MNT=/tmp/m1973_vendor_ro
+mkdir -p "$MODEM_MNT" "$VENDOR_MNT" \
+         "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0" \
+         "$TARGET/lib/firmware/qcom/sm8150" \
+         "$TARGET/lib/firmware/qca"
+
+cleanup() {
+    umount "$MODEM_MNT" 2>/dev/null || true
+    umount "$VENDOR_MNT" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+if [ -b /dev/sde4 ] && mount -o ro /dev/sde4 "$MODEM_MNT" 2>/dev/null; then
+    echo "[fw] mounted /dev/sde4 (modem) ro"
+    IMG="$MODEM_MNT/image"
+    if [ -f "$IMG/wlanmdsp.mbn" ]; then
+        cp -f "$IMG/wlanmdsp.mbn" "$TARGET/lib/firmware/qcom/sm8150/"
+        echo "[fw] copied wlanmdsp.mbn"
+    fi
+    if [ -f "$IMG/bdwlan.bin" ]; then
+        cp -f "$IMG/bdwlan.bin" "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0/board.bin" 2>/dev/null || true
+        cp -f "$IMG/bdwlan."* "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
+        echo "[fw] copied bdwlan.*"
+    fi
+    # Copy MPSS modem firmware if present (needed by remoteproc_mpss / WCN3990 QMI)
+    if [ -f "$IMG/modem.mdt" ]; then
+        cp -f "$IMG/modem.mdt" "$IMG"/modem.b* "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
+        cp -f "$IMG/mba.mbn" "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
+        echo "[fw] copied modem.mdt/b* + mba.mbn"
+    fi
+fi
+
+if [ -b /dev/sda20 ] && mount -o ro /dev/sda20 "$VENDOR_MNT" 2>/dev/null; then
+    echo "[fw] mounted /dev/sda20 (vendor) ro"
+    VF="$VENDOR_MNT/firmware"
+    for f in a640_gmu.bin a640_zap.mdt a640_zap.b00 a640_zap.b01 a640_zap.b02 a640_zap.elf ipa_fws.mdt ipa_fws.b00 ipa_fws.b01 ipa_fws.b02 ipa_fws.b03 ipa_fws.b04; do
+        [ -f "$VF/$f" ] && cp -f "$VF/$f" "$TARGET/lib/firmware/qcom/" 2>/dev/null || true
+    done
+    echo "[fw] copied GPU/IPA firmware metadata"
+fi
+
+# Re-bind Wi-Fi & remoteproc if drivers are registered in kernel
+if [ -d /sys/bus/platform/drivers/ath10k_snoc ] && [ -d /sys/bus/platform/devices/18800000.wifi ]; then
+    [ -e /sys/bus/platform/devices/18800000.wifi/driver ] || \
+        echo "18800000.wifi" > /sys/bus/platform/drivers/ath10k_snoc/bind 2>/dev/null || true
+fi
+
+# Start remoteproc_mpss if exposed and offline
+for rp in /sys/class/remoteproc/remoteproc*; do
+    [ -r "$rp/name" ] || continue
+    nm=$(cat "$rp/name" 2>/dev/null || true)
+    st=$(cat "$rp/state" 2>/dev/null || true)
+    echo "[fw] remoteproc $(basename "$rp"): name=$nm state=$st"
+    if [ "$st" = "offline" ] && echo "$nm" | grep -qiE "mpss|4080000"; then
+        echo start > "$rp/state" 2>/dev/null || echo "[fw] remoteproc start skipped (check dmesg)"
+    fi
+done
+echo "[fw] done"
