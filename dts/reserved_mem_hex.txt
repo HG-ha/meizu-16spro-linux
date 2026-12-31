@@ -1,0 +1,36 @@
+﻿adsp_region NO_REG
+camera_region@8b700000 REG= 00 00 00 00 8b 70 00 00 00 00 00 00 00 50 00 00
+cdsp_region NO_REG
+cdsp_regions@98900000 REG= 00 00 00 00 98 90 00 00 00 00 00 00 01 40 00 00
+cdsp_sec_regions@0xa4c00000 REG= 00 00 00 00 a4 c0 00 00 00 00 00 00 05 00 00 00
+cont_splash_region@9c000000 REG= 00 00 00 00 9c 00 00 00 00 00 00 00 02 40 00 00
+disp_rdump_region@9c000000 REG= 00 00 00 00 9c 00 00 00 00 00 00 00 02 40 00 00
+hyp_mem@85700000 REG= 00 00 00 00 85 70 00 00 00 00 00 00 00 60 00 00
+linux,cma NO_REG
+mem_dump_region NO_REG
+modem_region@8d800000 REG= 00 00 00 00 8d 80 00 00 00 00 00 00 09 60 00 00
+mzversion_region@9f880000 REG= 00 00 00 00 9f 88 00 00 00 00 00 00 00 00 10 00
+pil_adsp_region@8be00000 REG= 00 00 00 00 8b e0 00 00 00 00 00 00 01 a0 00 00
+pil_gpu_region@98715000 REG= 00 00 00 00 98 71 50 00 00 00 00 00 00 00 20 00
+pil_ipa_fw_region@98700000 REG= 00 00 00 00 98 70 00 00 00 00 00 00 00 01 00 00
+pil_ipa_gsi_region@98710000 REG= 00 00 00 00 98 71 00 00 00 00 00 00 00 00 50 00
+pil_npu_region@8bd80000 REG= 00 00 00 00 8b d8 00 00 00 00 00 00 00 08 00 00
+pil_slpi_region@97300000 REG= 00 00 00 00 97 30 00 00 00 00 00 00 01 40 00 00
+pil_spss_region@98800000 REG= 00 00 00 00 98 80 00 00 00 00 00 00 00 10 00 00
+pil_video_region@96e00000 REG= 00 00 00 00 96 e0 00 00 00 00 00 00 00 50 00 00
+pil_wlan_fw_region@8bc00000 REG= 00 00 00 00 8b c0 00 00 00 00 00 00 00 18 00 00
+qseecom_region@0x9e400000 REG= 00 00 00 00 9e 40 00 00 00 00 00 00 01 40 00 00
+qseecom_ta_region NO_REG
+ramoops_region@9f800000 REG= 00 00 00 00 9f 80 00 00 00 00 00 00 00 08 00 00
+removed_regions@86200000 REG= 00 00 00 00 86 20 00 00 00 00 00 00 05 50 00 00
+secure_display_region NO_REG
+smem@86000000 REG= 00 00 00 00 86 00 00 00 00 00 00 00 00 20 00 00
+sp_region NO_REG
+user_contig_region NO_REG
+xbl_aop_mem@85e00000 REG= 00 00 00 00 85 e0 00 00 00 00 00 00 00 14 00 00
+=== MEMORY ===
+ 00 00 00 00 80 00 00 00 00 00 00 00 3c c0 00 00
+ 00 00 00 01 40 00 00 00 00 00 00 00 c0 00 00 00
+ 00 00 00 00 c0 00 00 00 00 00 00 00 80 00 00 00
+; echo === CONT SPLASH ===; od -An -tx1 /sys/firmware/devicetree/base/reserved-memory/cont_splash_region@9c000000/reg | tr -d  
+; echo 

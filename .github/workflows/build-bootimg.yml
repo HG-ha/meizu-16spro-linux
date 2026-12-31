@@ -1,0 +1,95 @@
+name: Build Meizu 16s Pro (m1973) Mainline Linux boot.img
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout m1973 workspace
+        uses: actions/checkout@v4
+
+      - name: Install cross-compilation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            bc bison flex libssl-dev libelf-dev libncurses-dev \
+            device-tree-compiler cpio gzip busybox-static \
+            python3 curl git xz-utils make kmod mkbootimg
+
+      - name: Fetch sm8150-mainlining/linux (6.14)
+        run: |
+          git clone --depth 1 --branch 6.14 https://github.com/sm8150-mainlining/linux.git linux-src
+
+      - name: Inject m1973 DTS and kernel config
+        run: |
+          cp dts/sm8150-meizu-m1973.dts linux-src/arch/arm64/boot/dts/qcom/sm8150-meizu-m1973.dts
+          if ! grep -q "sm8150-meizu-m1973.dtb" linux-src/arch/arm64/boot/dts/qcom/Makefile; then
+            echo 'dtb-$(CONFIG_ARCH_QCOM) += sm8150-meizu-m1973.dtb' >> linux-src/arch/arm64/boot/dts/qcom/Makefile
+          fi
+          make -C linux-src ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+          ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            linux-src/scripts/kconfig/merge_config.sh -m -O linux-src \
+            linux-src/.config config/m1973.config
+          make -C linux-src ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+
+      - name: Compile ARM64 kernel and sm8150-meizu-m1973.dtb
+        run: |
+          make -C linux-src -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            Image.gz qcom/sm8150-meizu-m1973.dtb
+
+      - name: Build ARM64 BusyBox initramfs
+        run: |
+          mkdir -p initramfs-root/{bin,sbin,etc,proc,sys,dev,usr/bin,usr/sbin,tmp,run,root,mnt}
+          curl -fsSL "https://dl-cdn.alpinelinux.org/alpine/latest-stable/main/aarch64/APKINDEX.tar.gz" -o /tmp/idx.tar.gz
+          BB_VER=$(tar -xOzf /tmp/idx.tar.gz APKINDEX | awk '/^P:busybox-static$/{f=1} f && /^V:/{print substr($0,3); exit}')
+          echo "Downloading Alpine busybox-static ${BB_VER} (aarch64)..."
+          curl -fsSL "https://dl-cdn.alpinelinux.org/alpine/latest-stable/main/aarch64/busybox-static-${BB_VER}.apk" -o /tmp/bb.apk
+          tar -xzf /tmp/bb.apk -C initramfs-root bin/busybox.static
+          mv initramfs-root/bin/busybox.static initramfs-root/bin/busybox
+          chmod +x initramfs-root/bin/busybox
+          for applet in sh ash ls cat cp mv rm mkdir rmdir ln mount umount mknod chmod chown clear echo grep sed awk tr head tail uname ifconfig ip sleep setsid telnetd dmesg poweroff reboot sync; do
+            ln -sf busybox "initramfs-root/bin/${applet}"
+          done
+          cp initramfs/init initramfs-root/init
+          chmod +x initramfs-root/init
+          (cd initramfs-root && find . -print0 | cpio --null -ov --format=newc | gzip -9 > ../initramfs.cpio.gz)
+
+      - name: Pack Android boot.img (v1, fastboot boot compatible)
+        run: |
+          mkdir -p out
+          cat linux-src/arch/arm64/boot/Image.gz \
+              linux-src/arch/arm64/boot/dts/qcom/sm8150-meizu-m1973.dtb \
+              > out/Image.gz-dtb
+
+          cp linux-src/arch/arm64/boot/dts/qcom/sm8150-meizu-m1973.dtb out/
+
+          mkbootimg \
+            --kernel out/Image.gz-dtb \
+            --ramdisk initramfs.cpio.gz \
+            --cmdline "earlycon=msm_geni_serial,0xa90000 console=ttyMSM0,115200n8 console=tty0 clk_ignore_unused pd_ignore_unused loglevel=7 init=/init" \
+            --base 0x00000000 \
+            --kernel_offset 0x00008000 \
+            --ramdisk_offset 0x01000000 \
+            --second_offset 0x00f00000 \
+            --tags_offset 0x00000100 \
+            --pagesize 4096 \
+            --header_version 1 \
+            --output out/boot-meizu-m1973-linux.img
+
+          ls -lh out/
+
+      - name: Upload boot.img artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meizu-m1973-linux-bootimg
+          path: |
+            out/boot-meizu-m1973-linux.img
+            out/sm8150-meizu-m1973.dtb
+            out/Image.gz-dtb

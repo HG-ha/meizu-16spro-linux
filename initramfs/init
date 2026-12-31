@@ -1,0 +1,81 @@
+#!/bin/sh
+# Minimal bare-metal Linux init for Meizu 16s Pro (m1973) Phase 1 bring-up
+
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /sys/kernel/config /sys/kernel/debug /tmp /run
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+mount -t tmpfs tmpfs /tmp
+mount -t tmpfs tmpfs /run
+mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null || true
+
+# Redirect status banner to tty0 (simple-framebuffer / simpledrm console) and ttyMSM0
+TTY="/dev/tty0"
+[ -c "$TTY" ] || TTY="/dev/console"
+
+exec >"$TTY" 2>&1
+clear 2>/dev/null || true
+
+echo "=================================================="
+echo "  MEIZU 16s Pro (m1973) - MAINLINE LINUX BOOTED!"
+echo "=================================================="
+echo "Kernel : $(uname -a)"
+echo "CPUs   : $(grep -c '^processor' /proc/cpuinfo)"
+echo "Memory : $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr '\n' ' ')"
+echo "Block  : $(ls /dev/sd* 2>/dev/null | tr '\n' ' ')"
+echo "FB/DRM : $(ls /dev/fb* /dev/dri/* 2>/dev/null | tr '\n' ' ')"
+echo "--------------------------------------------------"
+
+# Bring up USB gadget networking (RNDIS for Windows + ECM for Linux/macOS)
+setup_usb_gadget() {
+    local G=/sys/kernel/config/usb_gadget/m1973
+    mkdir -p "$G" || return 1
+    echo 0x1d6b > "$G/idVendor"
+    echo 0x0104 > "$G/idProduct"
+    echo 0x0100 > "$G/bcdDevice"
+    echo 0x0200 > "$G/bcdUSB"
+
+    mkdir -p "$G/strings/0x409"
+    echo "m1973-linux" > "$G/strings/0x409/serialnumber"
+    echo "Meizu-Mainline" > "$G/strings/0x409/manufacturer"
+    echo "Meizu 16s Pro Linux" > "$G/strings/0x409/product"
+
+    mkdir -p "$G/configs/c.1/strings/0x409"
+    echo "RNDIS" > "$G/configs/c.1/strings/0x409/configuration"
+    echo 250 > "$G/configs/c.1/MaxPower"
+
+    mkdir -p "$G/functions/rndis.usb0"
+    ln -sf "$G/functions/rndis.usb0" "$G/configs/c.1/"
+
+    # Find UDC controller (a600000.dwc3)
+    local UDC
+    UDC=$(ls /sys/class/udc | head -n 1)
+    if [ -n "$UDC" ]; then
+        echo "$UDC" > "$G/UDC"
+        echo "USB Gadget bound to UDC: $UDC"
+        sleep 1
+        ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up 2>/dev/null || \
+            ip addr add 172.16.42.1/24 dev usb0 2>/dev/null && ip link set usb0 up
+        echo "USB Network IP: 172.16.42.1/24"
+        telnetd -b 172.16.42.1 -p 23 -l /bin/sh 2>/dev/null || true
+        echo "Telnet shell listening on 172.16.42.1:23"
+    else
+        echo "WARNING: No UDC found in /sys/class/udc"
+    fi
+}
+
+setup_usb_gadget || echo "USB gadget setup skipped."
+
+echo "--------------------------------------------------"
+echo "  Running bare-metal shell. Reboot with Power key."
+echo "=================================================="
+
+while true; do
+    setsid /bin/sh -i </dev/console >/dev/console 2>&1 || /bin/sh
+    sleep 1
+done
