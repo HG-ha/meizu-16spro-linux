@@ -323,24 +323,52 @@ def run_ui():
 
     def wake_blackout(*_):
         if state["blackout"] is not None:
+            if time.monotonic() - state.get("blackout_at", 0.0) < 0.35:
+                return
             state["blackout"].destroy()
             state["blackout"] = None
 
     def enter_blackout(*_):
         close_menu()
+        toast.hide()
         if state["blackout"] is not None:
-            wake_blackout()
+            state["blackout"].destroy()
+            state["blackout"] = None
             return
-        win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        # Use POPUP (X11 override-redirect) so the pure-black layer covers 100% of
+        # 1080x2232 ABOVE xfce4-panel top bar, bottom dock, menus, and Onboard keyboard.
+        sw = screen.get_width() if screen is not None else 1080
+        sh = screen.get_height() if screen is not None else 2232
+        win = Gtk.Window(type=Gtk.WindowType.POPUP)
         win.get_style_context().add_class("blackout")
         win.set_decorated(False)
-        win.set_keep_above(True)
-        win.fullscreen()
-        win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.TOUCH_MASK | Gdk.EventMask.KEY_PRESS_MASK)
+        win.set_app_paintable(True)
+        win.set_default_size(sw, sh)
+        win.set_size_request(sw, sh)
+        win.move(0, 0)
+        win.resize(sw, sh)
+        win.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.TOUCH_MASK
+            | Gdk.EventMask.KEY_PRESS_MASK
+        )
+        def on_draw(_w, cr):
+            cr.set_source_rgb(0.0, 0.0, 0.0)
+            cr.paint()
+            return True
+        win.connect("draw", on_draw)
         win.connect("button-press-event", lambda *_: (wake_blackout(), True)[1])
         win.connect("touch-event", lambda *_: (wake_blackout(), True)[1])
         win.connect("key-press-event", lambda *_: (wake_blackout(), True)[1])
+        state["blackout_at"] = time.monotonic()
         win.show_all()
+        gdk_win = win.get_window()
+        if gdk_win is not None:
+            gdk_win.move_resize(0, 0, sw, sh)
+            gdk_win.raise_()
+            blank = Gdk.Cursor.new_for_display(gdk_win.get_display(), Gdk.CursorType.BLANK_CURSOR)
+            gdk_win.set_cursor(blank)
+        win.present()
         state["blackout"] = win
 
     def toggle_power_menu():
@@ -396,6 +424,9 @@ def run_ui():
         if code == KEY_POWER:
             print("[hw-btn] KEY_POWER", flush=True)
             GLib.idle_add(toggle_power_menu)
+        elif state["blackout"] is not None:
+            # Any volume key while blacked out wakes screen immediately
+            GLib.idle_add(wake_blackout)
         elif code == KEY_VOLUMEUP:
             state["vol"] = write_volume(state["vol"] + 5)
             print(f"[hw-btn] KEY_VOLUMEUP -> {state['vol']}%", flush=True)
