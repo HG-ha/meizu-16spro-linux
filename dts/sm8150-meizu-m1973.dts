@@ -199,6 +199,15 @@
 			regulator-max-microvolt = <1800000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
+
+		/* Touchscreen supply (gt9886 / st,fts from dtbo_4.dts) */
+		vreg_l17a_3p0: ldo17 {
+			regulator-min-microvolt = <2856000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-always-on;
+			regulator-boot-on;
+		};
 	};
 
 	regulators-1 {
@@ -275,8 +284,26 @@
 	status = "okay";
 };
 
+&qupv3_id_2 {
+	status = "okay";
+};
+
+/* Touchscreen I2C bus (qupv3_se17_i2c -> gt9886@0x5d / st,fts@0x49, irq GPIO117, rst GPIO54) */
+&i2c17 {
+	status = "okay";
+	clock-frequency = <400000>;
+};
+
 &tlmm {
 	gpio-reserved-ranges = <0 4>, <126 4>;
+
+	/* Release touchscreen IC (gt9886@0x5d / st,fts@0x49) from reset */
+	ts_reset_hog {
+		gpio-hog;
+		gpios = <54 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "ts-reset";
+	};
 };
 
 &uart2 {
