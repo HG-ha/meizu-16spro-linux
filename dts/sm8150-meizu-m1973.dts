@@ -288,10 +288,12 @@
 	status = "okay";
 };
 
-/* Touchscreen I2C bus (qupv3_se17_i2c -> gt9886@0x5d / st,fts@0x49, irq GPIO117, rst GPIO54) */
+/* Touchscreen I2C bus (qupv3_se17_i2c -> gt9886@0x5d, irq GPIO117, rst GPIO54) */
 &i2c17 {
 	status = "okay";
-	clock-frequency = <400000>;
+	clock-frequency = <100000>;
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
 };
 
 &tlmm {
