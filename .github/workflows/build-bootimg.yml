@@ -102,7 +102,7 @@ jobs:
           page_size = 4096
           header_version = 1
 
-          cmdline = b"earlycon=msm_geni_serial,0xa90000 console=ttyMSM0,115200n8 console=tty0 fbcon=font:TER16x32 clk_ignore_unused pd_ignore_unused loglevel=7 init=/init"
+          cmdline = b"earlycon=msm_geni_serial,0xa90000 console=ttyMSM0,115200n8 console=tty0 fbcon=font:TER16x32 cpuidle.off=1 clk_ignore_unused pd_ignore_unused loglevel=7 init=/init"
           cmdline_part1 = cmdline[:512].ljust(512, b"\x00")
           extra_cmdline = cmdline[512:1536].ljust(1024, b"\x00")
 
