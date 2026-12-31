@@ -27,6 +27,7 @@ docker run --rm --platform linux/arm64 \
       xorg-server xf86-video-fbdev xf86-input-libinput xinit \
       xfce4 xfce4-terminal \
       onboard xdotool py3-gobject3 \
+      chromium chromium-lang \
       musl-locales musl-locales-lang tzdata \
       gtk+3.0-lang exo-lang libxfce4ui-lang libxfce4util-lang \
       xfce4-panel-lang xfce4-session-lang xfce4-terminal-lang \
@@ -185,6 +186,30 @@ Exec=xfce4-session-logout
 Icon=system-shutdown
 Terminal=false
 Categories=System;
+DESK
+
+    # Default browser wrapper for bare-metal ARM64 root + simple-fb (Chromium)
+    cat >/usr/local/bin/chrome <<"CHSH"
+#!/bin/sh
+export LANG=zh_CN.UTF-8
+export LC_ALL=zh_CN.UTF-8
+export LANGUAGE=zh_CN:zh
+exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-software-rasterizer --disable-dev-shm-usage --ozone-platform=x11 --lang=zh-CN "$@"
+CHSH
+    chmod +x /usr/local/bin/chrome
+
+    cat >/usr/share/applications/m1973-chrome.desktop <<DESK
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Chromium
+Name[zh_CN]=Chrome 浏览器
+Comment=Chromium Web Browser (Meizu 16s Pro)
+Exec=/usr/local/bin/chrome %U
+Icon=chromium
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 DESK
 
     cat >/usr/local/bin/start-gui <<"GUISH"

@@ -348,6 +348,8 @@ window.xfce4-panel,
     -gtk-icon-shadow: none;
 }
 
+/* Remove conflicting blanket override */
+
 .xfce4-panel button:hover,
 .xfce4-panel togglebutton:hover {
     background-color: #16233B;
@@ -372,30 +374,31 @@ window.xfce4-panel,
     font-weight: bold;
 }
 
+/* Uniform pixel-aligned top bar pills (all inside 62px bar with zero squishing) */
+#applicationsmenu-button,
+#clock-button,
+.xfce4-panel .tasklist button {
+    min-height: 42px;
+    padding: 0 14px;
+    margin: 5px 5px;
+    border-radius: 16px;
+}
+
 #applicationsmenu-button {
     background-color: #111C31;
     border: 1px solid #2B3F60;
-    border-radius: 18px;
-    padding: 2px 14px;
-    margin: 4px 5px;
 }
 
 #clock-button {
     background-color: #111C31;
     border: 1px solid #2B3F60;
-    border-radius: 18px;
-    padding: 2px 14px;
-    margin: 4px 5px;
 }
 
 /* Tasklist pills: dark emerald active highlight instead of harsh white box */
 .xfce4-panel .tasklist button {
     background-color: #0D1525;
     border: 1px solid #1E2D45;
-    border-radius: 16px;
     color: #CBD5E1;
-    padding: 2px 12px;
-    margin: 4px 3px;
 }
 
 .xfce4-panel .tasklist button:checked,
@@ -519,7 +522,7 @@ pkill xfce4-panel 2>/dev/null || true
 sleep 0.5
 xfconf-query -c xfce4-panel -p /panels/dark-mode -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 84
+xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 62
 xfconf-query -c xfce4-panel -p /panels/panel-1/nrows -n -t int -s 1
 xfconf-query -c xfce4-panel -p /panels/panel-1/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-1/length-adjust -n -t bool -s false
@@ -527,15 +530,17 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-1/position -n -t string -s "p=6;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-1/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 22
+xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 26
 
 # Minimal corner-safe top bar:
 # Expanding spacers (23 left, 3+25 middle, 24 right) create a deterministic 1:2:1 balance
 # so 应用 and 时钟 ALWAYS sit ~120px clear of both top rounded corners on any XFCE version!
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -n -t string -s "应用"
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -n -t bool -s true
-xfconf-query -c xfce4-panel -p /plugins/plugin-2/flat-buttons -n -t bool -s true
+xfconf-query -c xfce4-panel -p /plugins/plugin-2/flat-buttons -n -t bool -s false
 xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-handle -n -t bool -s false
+xfconf-query -c xfce4-panel -p /plugins/plugin-2/grouping -n -t uint -s 0
+xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-labels -n -t bool -s true
 for sp in 3 23 24 25; do
     xfconf-query -c xfce4-panel -p "/plugins/plugin-${sp}" -n -t string -s "separator"
     xfconf-query -c xfce4-panel -p "/plugins/plugin-${sp}/expand" -n -t bool -s true
@@ -546,7 +551,7 @@ xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-format -n -t strin
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-layout -n -t uint -s 3
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-font -n -t string -s "Noto Sans CJK SC Bold 11"
 xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
-    -t int -s 23 -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 25 -t int -s 6 -t int -s 8 -t int -s 24
+    -t int -s 23 -t int -s 1 -t int -s 3 -t int -s 2 -t int -s 25 -t int -s 6 -t int -s 8 -t int -s 24
 
 # 7. ALWAYS-visible full-width pure OLED black bottom dock bezel (y=2122..2232)
 #    All 7 dock icons centered strictly inside flat inner OLED zone (clears corners + bottom-left glass chip)
@@ -561,8 +566,22 @@ xfconf-query -c xfce4-panel -p /panels/panel-2/position-locked -n -t bool -s tru
 xfconf-query -c xfce4-panel -p /panels/panel-2/background-style -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s 36
 
-# Touch Keyboard launcher (plugin-19), Power Menu launcher (plugin-20), & centering spacers (21, 22)
-mkdir -p /root/.config/xfce4/panel/launcher-19 /root/.config/xfce4/panel/launcher-20
+# Touch Keyboard launcher (plugin-19), Power Menu launcher (plugin-20), Chrome launcher (plugin-15), & centering spacers (21, 22)
+mkdir -p /root/.config/xfce4/panel/launcher-15 /root/.config/xfce4/panel/launcher-19 /root/.config/xfce4/panel/launcher-20
+cat >/root/.config/xfce4/panel/launcher-15/m1973-chrome.desktop <<'CHR'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Chrome 浏览器
+Name[zh_CN]=Chrome 浏览器
+Name[en]=Chromium
+Comment=Chromium Web Browser (Meizu 16s Pro)
+Exec=/usr/local/bin/chrome %U
+Icon=chromium
+Terminal=false
+Categories=Network;WebBrowser;
+CHR
+
 cat >/root/.config/xfce4/panel/launcher-19/m1973-keyboard.desktop <<'KBD'
 [Desktop Entry]
 Version=1.0
@@ -591,6 +610,8 @@ Terminal=false
 Categories=System;
 PWR
 
+xfconf-query -c xfce4-panel -p /plugins/plugin-15 -n -t string -s "launcher"
+xfconf-query -c xfce4-panel -p /plugins/plugin-15/items -n -a -t string -s "m1973-chrome.desktop"
 xfconf-query -c xfce4-panel -p /plugins/plugin-19 -n -t string -s "launcher"
 xfconf-query -c xfce4-panel -p /plugins/plugin-19/items -n -a -t string -s "m1973-keyboard.desktop"
 xfconf-query -c xfce4-panel -p /plugins/plugin-20 -n -t string -s "launcher"

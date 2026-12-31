@@ -15,6 +15,7 @@
 </p>
 
 <p>
+  <a href="#-实机桌面预览">桌面预览</a> ·
   <a href="#-特性亮点">特性亮点</a> ·
   <a href="#-硬件适配状态">硬件状态</a> ·
   <a href="#-目录结构">目录结构</a> ·
@@ -31,6 +32,16 @@
 
 ---
 
+## 📱 实机桌面预览
+
+<p align="center">
+  <img src="docs/assets/desktop.png" alt="Meizu 16s Pro Mainline Linux 7.4 Live Framebuffer Screenshot" width="320" />
+  <br />
+  <sub>直接抓取自真机 <code>/dev/fb0</code>（1080×2232 · 无合成器 OLED 纯黑融边 · <code>Meizu-OLED-Dark</code> · 简体中文 <code>fastfetch</code> 铭牌）</sub>
+</p>
+
+---
+
 ## ✨ 特性亮点
 
 | 维度 | 核心能力 |
@@ -38,7 +49,8 @@
 | **真正裸机主线内核** | 基于上游 `torvalds/linux` **`v7.4`**，8/8 CPU 核心在线，~5.3 GiB 可用 LPDDR4X 内存，完整原生 `root` 权限 |
 | **社区生态 & Docker 就绪** | Alpine Linux `v3.25.1`（`main` + `community` 28,500+ 社区包），内核已内建 `OVERLAY_FS` / `CGROUPS` / `USER_NS` / `NETFILTER` / `BRIDGE` / `VETH` / `SECCOMP` |
 | **真机 10 指多点触控** | 针对 Goodix GT9886 (Normandy) 逆向修复 I2C Doze 休眠机制（`0x30F0=0xAA`），通过 `ioctl(I2C_RDWR)` + Linux `uinput` MT Protocol B 接入 `libinput` / Xorg |
-| **实体按键 & 触控键盘** | 内建 `qcom-pon` + `pm8941-pwrkey` / `resin` + `gpio-keys`（音量加），配 OLED 电源菜单、音量 HUD 与 **Onboard** 暗色触控键盘（Dock 一键唤起或 `音量+` & `音量-` 组合键） |
+| **实体按键 & 触控键盘** | 内建 `qcom-pon` + `pm8941-pwrkey` / `resin` + `gpio-keys`（音量加），配 OLED 电源菜单（含 `POPUP` 全屏纯黑息屏）、音量 HUD 与 **Onboard** 暗色触控键盘（Dock 一键唤起或 `音量+` & `音量-` 组合键） |
+| **内置 Chromium 159** | 预装 Alpine `v3.25` 最新 ARM64 **`chromium-159`** + `chromium-lang` 中文语言包，封装 `/usr/local/bin/chrome` 适配裸机 root 与 `simple-fb`，直绑底部 Dock 浏览器图标 |
 | **OLED 极光中文桌面** | 默认简体中文 (`zh_CN.UTF-8` + `Noto Sans CJK SC` 灰度防彩边渲染)，针对 `1080×2232` 异形圆角 AMOLED 定制 `144 DPI` 安全区、自研 `Meizu-OLED-Dark` 暗色窗口主题、纯黑融边极光壁纸、无合成器零毛边药丸顶栏/常驻 Dock 与竖屏 `fastfetch` 铭牌 |
 | **零风险双启动** | 仅占用 `recovery`（`/dev/sda13`），USB RNDIS 网卡自动枚举（`172.16.42.1`），支持 SHA-256 校验自刷写内核 |
 
@@ -54,7 +66,8 @@
 | USB 网络 | `a600000.dwc3` + ConfigFS RNDIS | ✅ | Windows 自动识别，`172.16.42.1` (`<1ms`) |
 | 触控屏 | Goodix GT9886 (`i2c17` @ `0x5d`) | ✅ | 10 指 MT Protocol B（`tools/gt9886_touch.py`） |
 | 触控键盘 | Onboard (`Compact` + `Nightshade`) | ✅ | Dock 按钮 / `音量+` & `音量-` 组合键 |
-| 实体按键 | `pm8941_pwrkey` / `resin` / `gpio-keys` | 🔧 | 已启用 `POWER_RESET_QCOM_PON=y` 与 `vol_up`，待新内核实机复核 |
+| 实体按键 | `pm8941_pwrkey` / `resin` / `gpio-keys` | ✅ | `event0/1/2` 已实机注册并驱动 OLED 菜单 / 音量 HUD |
+| 浏览器 | Chromium `159` (`chromium-lang`) | ✅ | Dock 浏览器图标直启 `/usr/local/bin/chrome` |
 | Wi-Fi | Qualcomm WCN3990 (`ath10k_snoc`) | 🚧 | 驱动已内建，待提取 `/dev/sde4` 固件联调 |
 | GPU / 原生 DRM | Adreno 640 / `panel-samsung-sofef00` | ⏳ | 规划中（目前使用 `simple-fb`） |
 | 音频 / 充电 / 蓝牙 | `cs48l32` / PM8150B / Cherokee | ⏳ | 规划中 |
