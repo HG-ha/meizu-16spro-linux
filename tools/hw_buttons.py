@@ -606,7 +606,21 @@ def run_ui():
 
     def on_key(code):
         if code == KEY_POWER:
-            print("[hw-btn] KEY_POWER", flush=True)
+            # Short press: lock (blackout) / wake (or close open menu)
+            if state["blackout"] is not None:
+                print("[hw-btn] KEY_POWER short -> wake", flush=True)
+                GLib.idle_add(wake_blackout)
+            elif state["menu"] is not None:
+                print("[hw-btn] KEY_POWER short -> close menu", flush=True)
+                GLib.idle_add(close_menu)
+            else:
+                print("[hw-btn] KEY_POWER short -> OLED blackout", flush=True)
+                GLib.idle_add(enter_blackout)
+        elif code == -2:
+            # Long press (>=0.65s): wake if blacked out & open 2x2 OLED Control Sheet
+            print("[hw-btn] KEY_POWER long -> control sheet", flush=True)
+            if state["blackout"] is not None:
+                GLib.idle_add(wake_blackout)
             GLib.idle_add(toggle_power_menu)
         elif state["blackout"] is not None:
             GLib.idle_add(wake_blackout)
@@ -627,6 +641,14 @@ def run_ui():
         devs = {}
         pressed = set()
         chord_fired = False
+        pwr_timer = [None]
+        pwr_long_fired = [False]
+
+        def fire_pwr_long():
+            if KEY_POWER in pressed and not pwr_long_fired[0]:
+                pwr_long_fired[0] = True
+                on_key(-2)
+
         while True:
             if not devs:
                 devs = open_key_devices()
@@ -656,10 +678,27 @@ def run_ui():
                         continue
                     if value == 1:
                         pressed.add(code)
-                        if KEY_VOLUMEUP in pressed and KEY_VOLUMEDOWN in pressed:
+                        if code == KEY_POWER:
+                            pwr_long_fired[0] = False
+                            if pwr_timer[0] is not None:
+                                pwr_timer[0].cancel()
+                            tm = threading.Timer(0.65, fire_pwr_long)
+                            tm.daemon = True
+                            pwr_timer[0] = tm
+                            tm.start()
+                        elif KEY_VOLUMEUP in pressed and KEY_VOLUMEDOWN in pressed:
                             chord_fired = True
                             on_key(-1)
                     elif value == 0:
+                        if code == KEY_POWER:
+                            pressed.discard(code)
+                            if pwr_timer[0] is not None:
+                                pwr_timer[0].cancel()
+                                pwr_timer[0] = None
+                            if not pwr_long_fired[0]:
+                                on_key(KEY_POWER)
+                            pwr_long_fired[0] = False
+                            continue
                         if code in (KEY_VOLUMEUP, KEY_VOLUMEDOWN) and chord_fired:
                             pressed.discard(code)
                             if KEY_VOLUMEUP not in pressed and KEY_VOLUMEDOWN not in pressed:
@@ -667,6 +706,10 @@ def run_ui():
                             continue
                         pressed.discard(code)
                         on_key(code)
+
+    # Allow Dock power button to open the same sleek 2x2 OLED Control Sheet via SIGUSR1
+    import signal
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda *_: (toggle_power_menu(), True)[1])
 
     t = threading.Thread(target=reader, daemon=True)
     t.start()

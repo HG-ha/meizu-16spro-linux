@@ -69,8 +69,12 @@ cat >/root/.config/fastfetch/config.jsonc <<FFCFG
 }
 FFCFG
 
-# 2. Generate native 1080x2232 sci-fi OLED "追求源于热爱" wallpaper via PangoCairo (fallback to pure Python)
-if [ -x /usr/local/bin/gen_wallpaper.py ] && OS_AUTHOR="$OS_AUTHOR" OS_VERSION="$OS_VERSION" python3 /usr/local/bin/gen_wallpaper.py /root/wallpaper.png; then
+# 2. Use curated gallery wallpaper (Style 6: 极夜水墨孤峰) if pre-installed; fallback to generator
+if [ -s /usr/share/backgrounds/meizu/wallpaper-portrait.png ]; then
+    cp -f /usr/share/backgrounds/meizu/wallpaper-portrait.png /root/wallpaper.png
+elif [ -s /root/wallpaper.png ]; then
+    true
+elif [ -x /usr/local/bin/gen_wallpaper.py ] && OS_AUTHOR="$OS_AUTHOR" OS_VERSION="$OS_VERSION" python3 /usr/local/bin/gen_wallpaper.py /root/wallpaper.png; then
     true
 else
 python3 - <<'PY'
@@ -611,7 +615,7 @@ Name=电源菜单
 Name[zh_CN]=电源菜单
 Name[en]=Power
 Comment=息屏、重启与关机菜单
-Exec=xfce4-session-logout
+Exec=sh -c 'pkill -USR1 -f /usr/local/bin/hw_buttons.py || exec xfce4-session-logout'
 Icon=xfsm-shutdown
 Terminal=false
 Categories=System;
