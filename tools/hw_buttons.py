@@ -107,6 +107,7 @@ def write_volume(val):
 def run_ui():
     import gi
     gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, GLib, Gtk
 
     css = b"""

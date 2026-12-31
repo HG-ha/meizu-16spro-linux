@@ -47,4 +47,4 @@ EXTRA=""
 [ -f "$LAYOUT" ] && EXTRA="$EXTRA -l $LAYOUT"
 [ -f "$THEME" ] && EXTRA="$EXTRA -t $THEME"
 
-nohup onboard --size=1024x540 -x 28 -y 1554 $EXTRA >/tmp/onboard.log 2>&1 &
+nohup onboard --size=1024x520 -x 28 -y 1576 $EXTRA >/tmp/onboard.log 2>&1 &

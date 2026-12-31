@@ -40,7 +40,7 @@ cat >/root/.config/fastfetch/config.jsonc <<FFCFG
     "color": {
       "keys": "cyan",
       "title": "bright_green",
-      "separator": "dim"
+      "separator": "bright_black"
     },
     "key": {
       "width": 10
@@ -49,20 +49,20 @@ cat >/root/.config/fastfetch/config.jsonc <<FFCFG
   "modules": [
     "title",
     { "type": "separator", "string": "─" },
-    { "type": "custom", "key": "System", "format": "$OS_NAME" },
-    { "type": "custom", "key": "Version", "format": "$OS_VERSION" },
-    { "type": "custom", "key": "Author", "format": "$OS_AUTHOR" },
-    { "type": "custom", "key": "Device", "format": "Meizu 16s Pro (m1973)" },
-    "kernel",
-    "uptime",
-    "packages",
-    "shell",
-    { "type": "custom", "key": "Display", "format": "1080x2232 AMOLED" },
-    { "type": "custom", "key": "Touch", "format": "GT9886 10-finger MT" },
-    "cpu",
-    "memory",
-    "locale",
-    { "type": "custom", "key": "Repo", "format": "HG-ha/meizu-16spro-linux" },
+    { "type": "custom", "key": "系统", "format": "$OS_NAME" },
+    { "type": "custom", "key": "版本", "format": "$OS_VERSION" },
+    { "type": "custom", "key": "作者", "format": "$OS_AUTHOR" },
+    { "type": "custom", "key": "机型", "format": "魅族 16s Pro (m1973)" },
+    { "type": "kernel", "key": "内核" },
+    { "type": "uptime", "key": "运行" },
+    { "type": "packages", "key": "软件" },
+    { "type": "shell", "key": "终端" },
+    { "type": "custom", "key": "屏幕", "format": "1080×2232 AMOLED" },
+    { "type": "custom", "key": "触控", "format": "GT9886 十指多点" },
+    { "type": "cpu", "key": "芯片" },
+    { "type": "memory", "key": "内存" },
+    { "type": "locale", "key": "语言" },
+    { "type": "custom", "key": "仓库", "format": "HG-ha/meizu-16spro-linux" },
     "break",
     { "type": "colors", "symbol": "circle" }
   ]
@@ -327,6 +327,13 @@ window.xfce4-panel,
     color: #F8FAFC;
 }
 
+# Keep all top bar pills on the exact same vertical baseline inside the 84px OLED bezel
+# (Horizontal corner clearance is handled deterministically by expanding spacers 23 & 24)
+#launcher-13, #launcher-14, #launcher-15, #launcher-16, #launcher-19, #launcher-20, #showdesktop-11 {
+    margin-bottom: 24px;
+    margin-top: 8px;
+}
+
 .xfce4-panel button,
 .xfce4-panel togglebutton {
     background-color: #10192B;
@@ -506,45 +513,53 @@ xfconf-query -c xfwm4 -p /general/margin_left -n -t int -s 28
 xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s 28
 xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/power-button-action -n -t uint -s 3 2>/dev/null || true
 
-# 6. Rounded-corner safe top status bar (p=0 exact float: x=119..961, y=24..80 -> 119px clear on both sides!)
+# 6. Full-width pure OLED black top bezel bar (zero x=0 drift, seamless rounded-corner merge!)
+#    Inner padding pushes all pills strictly inside x=104..976, y=24..82.
+pkill xfce4-panel 2>/dev/null || true
+sleep 0.5
 xfconf-query -c xfce4-panel -p /panels/dark-mode -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 56
+xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 84
 xfconf-query -c xfce4-panel -p /panels/panel-1/nrows -n -t int -s 1
-xfconf-query -c xfce4-panel -p /panels/panel-1/length -n -t int -s 78
+xfconf-query -c xfce4-panel -p /panels/panel-1/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-1/length-adjust -n -t bool -s false
 xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/position -n -t string -s "p=0;x=119;y=24"
+xfconf-query -c xfce4-panel -p /panels/panel-1/position -n -t string -s "p=6;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-1/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 22
 
-# Minimal top bar: 应用 | Tasklist | Expanding Spacer | Tray | Clock (%H:%M)
+# Minimal corner-safe top bar:
+# Expanding spacers (23 left, 3+25 middle, 24 right) create a deterministic 1:2:1 balance
+# so 应用 and 时钟 ALWAYS sit ~120px clear of both top rounded corners on any XFCE version!
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -n -t string -s "应用"
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -n -t bool -s true
 xfconf-query -c xfce4-panel -p /plugins/plugin-2/flat-buttons -n -t bool -s true
 xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-handle -n -t bool -s false
-xfconf-query -c xfce4-panel -p /plugins/plugin-3/expand -n -t bool -s true
-xfconf-query -c xfce4-panel -p /plugins/plugin-3/style -n -t uint -s 0
+for sp in 3 23 24 25; do
+    xfconf-query -c xfce4-panel -p "/plugins/plugin-${sp}" -n -t string -s "separator"
+    xfconf-query -c xfce4-panel -p "/plugins/plugin-${sp}/expand" -n -t bool -s true
+    xfconf-query -c xfce4-panel -p "/plugins/plugin-${sp}/style" -n -t uint -s 0
+done
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/mode -n -t uint -s 2
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-format -n -t string -s "%H:%M"
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-layout -n -t uint -s 3
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-font -n -t string -s "Noto Sans CJK SC Bold 11"
 xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
-    -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 6 -t int -s 7 -t int -s 8
+    -t int -s 23 -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 25 -t int -s 6 -t int -s 8 -t int -s 24
 
-# 7. ALWAYS-visible centered bottom dock (p=0 exact float: x=130..951, y=2110..2184)
-#    Clears both bottom rounded corners (130px lateral, 48px bottom) and bottom-left protector edge!
+# 7. ALWAYS-visible full-width pure OLED black bottom dock bezel (y=2122..2232)
+#    All 7 dock icons centered strictly inside flat inner OLED zone (clears corners + bottom-left glass chip)
 xfconf-query -c xfce4-panel -p /panels/panel-2/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t int -s 74
+xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t int -s 110
 xfconf-query -c xfce4-panel -p /panels/panel-2/nrows -n -t int -s 1
-xfconf-query -c xfce4-panel -p /panels/panel-2/length -n -t int -s 76
+xfconf-query -c xfce4-panel -p /panels/panel-2/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-2/length-adjust -n -t bool -s false
 xfconf-query -c xfce4-panel -p /panels/panel-2/autohide-behavior -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/position -n -t string -s "p=0;x=130;y=2110"
+xfconf-query -c xfce4-panel -p /panels/panel-2/position -n -t string -s "p=8;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-2/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-2/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s 34
+xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s 36
 
 # Touch Keyboard launcher (plugin-19), Power Menu launcher (plugin-20), & centering spacers (21, 22)
 mkdir -p /root/.config/xfce4/panel/launcher-19 /root/.config/xfce4/panel/launcher-20
@@ -571,7 +586,7 @@ Name[zh_CN]=电源菜单
 Name[en]=Power
 Comment=息屏、重启与关机菜单
 Exec=xfce4-session-logout
-Icon=system-shutdown
+Icon=xfsm-shutdown
 Terminal=false
 Categories=System;
 PWR
@@ -592,17 +607,21 @@ xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids -n -a \
 
 # 8. Force OLED Aurora wallpaper on every xfdesktop monitor/workspace path & hide desktop clutter
 xfconf-query -c xfce4-desktop -p /desktop-icons/style -n -t int -s 0
+xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -n -t bool -s true
+xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-number -n -t int -s 0
+for mon in monitor0 monitorNone-1 monitorNone monitordefault monitorFBDev; do
+    xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${mon}/workspace0/last-image" -n -t string -s /root/wallpaper.png
+    xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${mon}/workspace0/image-style" -n -t int -s 5
+    xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${mon}/workspace0/color-style" -n -t int -s 0
+done
 for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E "last-image|image-path"); do
     xfconf-query -c xfce4-desktop -p "$prop" -s /root/wallpaper.png
 done
 for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep "image-style"); do
     xfconf-query -c xfce4-desktop -p "$prop" -s 5
 done
-xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitor0/workspace0/last-image -n -t string -s /root/wallpaper.png
-xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitor0/workspace0/image-style -n -t int -s 5
-xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitorNone-1/workspace0/last-image -n -t string -s /root/wallpaper.png 2>/dev/null || true
 
-# 9. Deep OLED Obsidian xfce4-terminal config (portrait golden ratio, 9pt @ 144 DPI)
+# 9. Deep OLED Obsidian xfce4-terminal config (both terminalrc & xfconf channel!)
 mkdir -p /root/.config/xfce4/terminal
 cat >/root/.config/xfce4/terminal/terminalrc <<'TERM'
 [Configuration]
@@ -614,15 +633,20 @@ FontName=DejaVu Sans Mono 9
 BackgroundMode=TERMINAL_BACKGROUND_SOLID
 ScrollingBar=TERMINAL_SCROLLBAR_NONE
 MiscMenubarDefault=FALSE
-MiscBordersDefault=FALSE
+MiscBordersDefault=TRUE
 TERM
+xfconf-query -c xfce4-terminal -p /misc-borders-default -n -t bool -s true 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /misc-menubar-default -n -t bool -s false 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /font-name -n -t string -s "DejaVu Sans Mono 9" 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /color-background -n -t string -s "#070B14" 2>/dev/null || true
 
 # 10. Reload xfdesktop, xfwm4 theme, and xfce4-panel cleanly
 pkill xfdesktop 2>/dev/null || true
 pkill xfce4-terminal 2>/dev/null || true
-sleep 1
+sleep 0.8
 xfdesktop --display=:0 >/dev/null 2>&1 &
-xfce4-panel -r >/dev/null 2>&1 &
-sleep 1
-xfce4-terminal --title="$OS_NAME · $OS_AUTHOR" --geometry=78x31+92+124 -e "sh -c 'fastfetch; echo; echo \"[OK] 触控键盘: 点击底部 Dock 键盘按钮 / 音量+ & 音量-\"; echo \"[OK] 实体按键: 短按电源打开菜单 / 音量键调节音量 HUD\"; echo \"[OK] 远程登录: ssh root@172.16.42.1 (密码: linux)\"; exec sh'" >/dev/null 2>&1 &
+xfce4-panel >/dev/null 2>&1 &
+sleep 1.2
+xfdesktop --reload >/dev/null 2>&1 || true
+xfce4-terminal --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=74x30+112+160 -e "sh -c 'fastfetch; echo; echo \"[OK] 触控键盘: 点击底部 Dock 键盘图标 或 音量+ & 音量-\"; echo \"[OK] 实体按键: 短按电源开菜单 / 音量键调音量 HUD\"; echo \"[OK] 远程登录: ssh root@172.16.42.1 (密码: linux)\"; exec sh'" >/dev/null 2>&1 &
 echo "RICE_AURORA_OK"
