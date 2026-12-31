@@ -20,8 +20,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
             bc bison flex libssl-dev libelf-dev libncurses-dev \
-            device-tree-compiler cpio gzip busybox-static \
-            python3 curl git xz-utils make kmod mkbootimg
+            device-tree-compiler cpio gzip ccache \
+            python3 curl git xz-utils make kmod
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-m1973-v7.4-${{ hashFiles('config/m1973.config') }}
+          restore-keys: |
+            ccache-m1973-v7.4-
 
       - name: Fetch upstream torvalds/linux (v7.4)
         run: |
@@ -41,8 +49,13 @@ jobs:
 
       - name: Compile ARM64 kernel and sm8150-meizu-m1973.dtb
         run: |
-          make -C linux-src -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+          export CCACHE_DIR="$HOME/.ccache"
+          ccache -M 5G
+          make -C linux-src -j"$(nproc)" ARCH=arm64 \
+            CC="ccache aarch64-linux-gnu-gcc" \
+            CROSS_COMPILE=aarch64-linux-gnu- \
             Image.gz qcom/sm8150-meizu-m1973.dtb
+          ccache -s
 
       - name: Build ARM64 BusyBox initramfs
         run: |
@@ -61,27 +74,69 @@ jobs:
           chmod +x initramfs-root/init
           (cd initramfs-root && find . -print0 | cpio --null -ov --format=newc | gzip -9 > ../initramfs.cpio.gz)
 
-      - name: Pack Android boot.img (v1, fastboot boot compatible)
+      - name: Pack Android boot.img (v1, pure Python, zero external deps)
         run: |
           mkdir -p out
           cat linux-src/arch/arm64/boot/Image.gz \
               linux-src/arch/arm64/boot/dts/qcom/sm8150-meizu-m1973.dtb \
               > out/Image.gz-dtb
-
           cp linux-src/arch/arm64/boot/dts/qcom/sm8150-meizu-m1973.dtb out/
 
-          mkbootimg \
-            --kernel out/Image.gz-dtb \
-            --ramdisk initramfs.cpio.gz \
-            --cmdline "earlycon=msm_geni_serial,0xa90000 console=ttyMSM0,115200n8 console=tty0 clk_ignore_unused pd_ignore_unused loglevel=7 init=/init" \
-            --base 0x00000000 \
-            --kernel_offset 0x00008000 \
-            --ramdisk_offset 0x01000000 \
-            --second_offset 0x00f00000 \
-            --tags_offset 0x00000100 \
-            --pagesize 4096 \
-            --header_version 1 \
-            --output out/boot-meizu-m1973-linux.img
+          python3 - <<'PY'
+          import hashlib, struct
+
+          def pad(data, page=4096):
+              rem = len(data) % page
+              return data if rem == 0 else data + b"\x00" * (page - rem)
+
+          with open("out/Image.gz-dtb", "rb") as f:
+              kernel = f.read()
+          with open("initramfs.cpio.gz", "rb") as f:
+              ramdisk = f.read()
+
+          base = 0x00000000
+          kernel_addr = base + 0x00008000
+          ramdisk_addr = base + 0x01000000
+          second_addr = base + 0x00f00000
+          tags_addr = base + 0x00000100
+          page_size = 4096
+          header_version = 1
+
+          cmdline = b"earlycon=msm_geni_serial,0xa90000 console=ttyMSM0,115200n8 console=tty0 clk_ignore_unused pd_ignore_unused loglevel=7 init=/init"
+          cmdline_part1 = cmdline[:512].ljust(512, b"\x00")
+          extra_cmdline = cmdline[512:1536].ljust(1024, b"\x00")
+
+          sha = hashlib.sha1()
+          sha.update(kernel)
+          sha.update(struct.pack("<I", len(kernel)))
+          sha.update(ramdisk)
+          sha.update(struct.pack("<I", len(ramdisk)))
+          sha.update(b"")
+          sha.update(struct.pack("<I", 0))
+          boot_id = sha.digest().ljust(32, b"\x00")
+
+          # Android boot image header v1 (1648 bytes padded to page_size)
+          header = struct.pack(
+              "<8s10I16s512s32s1024s",
+              b"ANDROID!",
+              len(kernel), kernel_addr,
+              len(ramdisk), ramdisk_addr,
+              0, second_addr,
+              tags_addr, page_size,
+              header_version,
+              0,  # os_version
+              b"\x00" * 16,  # name
+              cmdline_part1,
+              boot_id,
+              extra_cmdline,
+          )
+          header += struct.pack("<IQI", 0, 0, 1648)  # recovery_dtbo_size, offset, header_size
+
+          out_data = pad(header, page_size) + pad(kernel, page_size) + pad(ramdisk, page_size)
+          with open("out/boot-meizu-m1973-linux.img", "wb") as f:
+              f.write(out_data)
+          print(f"Packed out/boot-meizu-m1973-linux.img ({len(out_data)} bytes)")
+          PY
 
           ls -lh out/
 
