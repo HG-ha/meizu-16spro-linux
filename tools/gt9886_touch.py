@@ -23,6 +23,8 @@ I2C_M_RD = 0x0001
 UI_SET_EVBIT = 0x40045564
 UI_SET_KEYBIT = 0x40045565
 UI_SET_ABSBIT = 0x40045567
+UI_SET_PROPBIT = 0x4004556e
+INPUT_PROP_DIRECT = 0x01
 UI_DEV_CREATE = 0x5501
 UI_DEV_DESTROY = 0x5502
 
@@ -64,6 +66,7 @@ def create_uinput():
     fcntl.ioctl(ufd, UI_SET_KEYBIT, BTN_TOUCH)
     fcntl.ioctl(ufd, UI_SET_ABSBIT, ABS_X)
     fcntl.ioctl(ufd, UI_SET_ABSBIT, ABS_Y)
+    fcntl.ioctl(ufd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
 
     # struct uinput_user_dev (name[80], id(4H), ff_effects_max(I), absmax[64], absmin[64], absfuzz[64], absflat[64])
     absmax = [0] * 64
@@ -84,10 +87,8 @@ def create_uinput():
 
 
 def emit(ufd, ev_type, code, value):
-    now = time.time()
-    sec = int(now)
-    usec = int((now - sec) * 1_000_000)
-    os.write(ufd, struct.pack("<llHHi", sec, usec, ev_type, code, value))
+    # 24-byte struct input_event on arm64 (timeval tv_sec, tv_usec = 0 lets kernel timestamp)
+    os.write(ufd, struct.pack("<qqHHi", 0, 0, ev_type, code, int(value)))
 
 
 def main():
