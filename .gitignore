@@ -1,0 +1,12 @@
+out/
+rootfs/
+backup/
+dts/*.img
+dts/phone_dump.txt
+dts/reserved_mem_hex.txt
+dts/sm8150-mtp.ref.dts
+firmware/
+__pycache__/
+*.pyc
+*.log
+.DS_Store

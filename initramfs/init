@@ -29,6 +29,7 @@ clear 2>/dev/null || true
 
 echo "=================================================="
 echo "  MEIZU 16s Pro (m1973) - MAINLINE LINUX BOOTED!"
+echo "  Author : HG-ha (github.com/HG-ha/meizu-16spro-linux)"
 echo "=================================================="
 echo "Kernel : $(uname -a)"
 echo "CPUs   : $(grep -c '^processor' /proc/cpuinfo)"

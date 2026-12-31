@@ -41,6 +41,8 @@ docker run --rm --platform linux/arm64 \
 
     echo "[4/5] Compiling native ARM64 Linux v7.4 with $(nproc) cores..."
     ccache -M 8G >/dev/null
+    export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-HG-ha}"
+    export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-meizu-16spro}"
     make -C /work/linux-src -j"$(nproc)" CC="ccache gcc" Image.gz qcom/sm8150-meizu-m1973.dtb
     ccache -s | head -n 12
 
