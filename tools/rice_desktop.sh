@@ -69,9 +69,10 @@ cat >/root/.config/fastfetch/config.jsonc <<FFCFG
 }
 FFCFG
 
-# 2. Generate OLED Obsidian Aurora wallpaper (540x1116 -> exact 2x to 1080x2232)
-#    Top (0..5.2%) & bottom (93.5..100%) are true #000000 OLED black so rounded corners,
-#    status bar pills, and bottom dock float seamlessly with zero compositor edge artifacts.
+# 2. Generate native 1080x2232 sci-fi OLED "追求源于热爱" wallpaper via PangoCairo (fallback to pure Python)
+if [ -x /usr/local/bin/gen_wallpaper.py ] && OS_AUTHOR="$OS_AUTHOR" OS_VERSION="$OS_VERSION" python3 /usr/local/bin/gen_wallpaper.py /root/wallpaper.png; then
+    true
+else
 python3 - <<'PY'
 import math, struct, zlib
 
@@ -182,6 +183,7 @@ png += ch(b"IEND", b"")
 with open("/root/wallpaper.png", "wb") as f:
     f.write(png)
 PY
+fi
 
 # 3. Generate custom HiDPI OLED Dark xfwm4 window theme (replaces bright Default-hdpi titlebar!)
 python3 - <<'PY'

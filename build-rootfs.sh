@@ -157,8 +157,9 @@ XCONF
     cp /tools/gt9886_touch.py /usr/local/bin/gt9886_touch.py
     cp /tools/toggle_osk.sh /usr/local/bin/toggle_osk.sh
     cp /tools/hw_buttons.py /usr/local/bin/hw_buttons.py
+    cp /tools/gen_wallpaper.py /usr/local/bin/gen_wallpaper.py
     cp /tools/rice_desktop.sh /usr/local/bin/rice_desktop.sh
-    chmod +x /usr/local/bin/gt9886_touch.py /usr/local/bin/toggle_osk.sh /usr/local/bin/hw_buttons.py /usr/local/bin/rice_desktop.sh
+    chmod +x /usr/local/bin/gt9886_touch.py /usr/local/bin/toggle_osk.sh /usr/local/bin/hw_buttons.py /usr/local/bin/gen_wallpaper.py /usr/local/bin/rice_desktop.sh
 
     # Desktop entries for Keyboard toggle & Power Menu
     mkdir -p /usr/share/applications
@@ -194,7 +195,7 @@ DESK
 export LANG=zh_CN.UTF-8
 export LC_ALL=zh_CN.UTF-8
 export LANGUAGE=zh_CN:zh
-exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-software-rasterizer --disable-dev-shm-usage --ozone-platform=x11 --lang=zh-CN "$@"
+exec /usr/bin/chromium --no-sandbox --test-type --disable-gpu --disable-software-rasterizer --disable-dev-shm-usage --ozone-platform=x11 --lang=zh-CN "$@"
 CHSH
     chmod +x /usr/local/bin/chrome
 
