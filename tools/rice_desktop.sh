@@ -368,14 +368,15 @@ window.xfce4-panel,
 
 /* Crisp readable top-bar labels & clock pill */
 .xfce4-panel label,
-#applicationsmenu-button label,
+#applicationmenu-button label,
 #clock-button label {
     color: #F8FAFC;
     font-weight: bold;
 }
 
-/* Uniform pixel-aligned top bar pills (all inside 62px bar with zero squishing) */
-#applicationsmenu-button,
+/* Fixed, uncollapsible corner-safe margins on 应用 & clock buttons:
+   even with 20+ open windows, neither pill can ever drift into the rounded OLED corners! */
+#applicationmenu-button,
 #clock-button,
 .xfce4-panel .tasklist button {
     min-height: 42px;
@@ -384,14 +385,16 @@ window.xfce4-panel,
     border-radius: 16px;
 }
 
-#applicationsmenu-button {
+#applicationmenu-button {
     background-color: #111C31;
     border: 1px solid #2B3F60;
+    margin-left: 88px;
 }
 
 #clock-button {
     background-color: #111C31;
     border: 1px solid #2B3F60;
+    margin-right: 88px;
 }
 
 /* Tasklist pills: dark emerald active highlight instead of harsh white box */
@@ -532,26 +535,23 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/position-locked -n -t bool -s tru
 xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 26
 
-# Minimal corner-safe top bar:
-# Expanding spacers (23 left, 3+25 middle, 24 right) create a deterministic 1:2:1 balance
-# so 应用 and 时钟 ALWAYS sit ~120px clear of both top rounded corners on any XFCE version!
+# Minimal, overflow-proof, corner-safe top bar:
+# 应用 (88px left margin) | Grouped Tasklist (1 pill/app) | Expanding Spacer | Tray | 时钟 (88px right margin)
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -n -t string -s "应用"
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -n -t bool -s true
 xfconf-query -c xfce4-panel -p /plugins/plugin-2/flat-buttons -n -t bool -s false
 xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-handle -n -t bool -s false
-xfconf-query -c xfce4-panel -p /plugins/plugin-2/grouping -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-labels -n -t bool -s true
-for sp in 3 23 24 25; do
-    xfconf-query -c xfce4-panel -p "/plugins/plugin-${sp}" -n -t string -s "separator"
-    xfconf-query -c xfce4-panel -p "/plugins/plugin-${sp}/expand" -n -t bool -s true
-    xfconf-query -c xfce4-panel -p "/plugins/plugin-${sp}/style" -n -t uint -s 0
-done
+xfconf-query -c xfce4-panel -p /plugins/plugin-2/grouping -n -t uint -s 1
+xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-labels -n -t bool -s false
+xfconf-query -c xfce4-panel -p /plugins/plugin-3 -n -t string -s "separator"
+xfconf-query -c xfce4-panel -p /plugins/plugin-3/expand -n -t bool -s true
+xfconf-query -c xfce4-panel -p /plugins/plugin-3/style -n -t uint -s 0
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/mode -n -t uint -s 2
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-format -n -t string -s "%H:%M"
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-layout -n -t uint -s 3
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-font -n -t string -s "Noto Sans CJK SC Bold 11"
 xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
-    -t int -s 23 -t int -s 1 -t int -s 3 -t int -s 2 -t int -s 25 -t int -s 6 -t int -s 8 -t int -s 24
+    -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 6 -t int -s 8
 
 # 7. ALWAYS-visible full-width pure OLED black bottom dock bezel (y=2122..2232)
 #    All 7 dock icons centered strictly inside flat inner OLED zone (clears corners + bottom-left glass chip)
