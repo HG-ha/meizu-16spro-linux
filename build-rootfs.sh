@@ -267,8 +267,9 @@ exec /usr/bin/chromium \
   --disable-software-rasterizer \
   --disable-dev-shm-usage \
   --ozone-platform=x11 \
-  --force-device-scale-factor=1.5 \
-  --start-maximized \
+  --force-device-scale-factor=1.25 \
+  --window-size=816,1560 \
+  --window-position=32,96 \
   --lang=zh-CN \
   "$@"
 CHSH
