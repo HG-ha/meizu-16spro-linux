@@ -211,6 +211,24 @@ Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 DESK
+    # Ensure stock chromium.desktop also uses our --no-sandbox bare-metal wrapper
+    [ -f /usr/share/applications/chromium.desktop ] && \
+      sed -i 's|^Exec=/usr/bin/chromium|Exec=/usr/local/bin/chrome|g; s|^Exec=chromium|Exec=/usr/local/bin/chrome|g' /usr/share/applications/chromium.desktop || true
+    # Set default XFCE WebBrowser helper to /usr/local/bin/chrome
+    mkdir -p /root/.config/xfce4/helpers
+    cat >/root/.config/xfce4/helpers.rc <<HLP
+WebBrowser=custom-WebBrowser
+HLP
+    cat >/root/.config/xfce4/helpers/custom-WebBrowser.desktop <<HLPD
+[Desktop Entry]
+Type=X-XFCE-Helper
+Name=Chrome 浏览器
+Icon=chromium
+X-XFCE-Binaries=/usr/local/bin/chrome;
+X-XFCE-Category=WebBrowser
+X-XFCE-Commands=/usr/local/bin/chrome;
+X-XFCE-CommandsWithParameter=/usr/local/bin/chrome "%s";
+HLPD
 
     cat >/usr/local/bin/start-gui <<"GUISH"
 #!/bin/sh

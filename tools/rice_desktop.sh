@@ -327,13 +327,6 @@ window.xfce4-panel,
     color: #F8FAFC;
 }
 
-# Keep all top bar pills on the exact same vertical baseline inside the 84px OLED bezel
-# (Horizontal corner clearance is handled deterministically by expanding spacers 23 & 24)
-#launcher-13, #launcher-14, #launcher-15, #launcher-16, #launcher-19, #launcher-20, #showdesktop-11 {
-    margin-bottom: 24px;
-    margin-top: 8px;
-}
-
 .xfce4-panel button,
 .xfce4-panel togglebutton {
     background-color: #10192B;
