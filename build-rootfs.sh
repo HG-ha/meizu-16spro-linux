@@ -254,13 +254,23 @@ Terminal=false
 Categories=System;
 DESK
 
-    # Default browser wrapper for bare-metal ARM64 root + simple-fb (Chromium)
+    # Default browser wrapper for bare-metal ARM64 root + simple-fb (Chromium 159 HiDPI)
     cat >/usr/local/bin/chrome <<"CHSH"
 #!/bin/sh
 export LANG=zh_CN.UTF-8
 export LC_ALL=zh_CN.UTF-8
 export LANGUAGE=zh_CN:zh
-exec /usr/bin/chromium --no-sandbox --test-type --disable-gpu --disable-software-rasterizer --disable-dev-shm-usage --ozone-platform=x11 --lang=zh-CN "$@"
+exec /usr/bin/chromium \
+  --no-sandbox \
+  --test-type \
+  --disable-gpu \
+  --disable-software-rasterizer \
+  --disable-dev-shm-usage \
+  --ozone-platform=x11 \
+  --force-device-scale-factor=1.5 \
+  --start-maximized \
+  --lang=zh-CN \
+  "$@"
 CHSH
     chmod +x /usr/local/bin/chrome
 
