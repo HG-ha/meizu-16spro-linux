@@ -305,9 +305,9 @@ class TouchKeyboard:
                     if res is None:
                         return
                     if focused:
+                        print(f"[atspi] FOCUS app={src.get_application().get_name() if src.get_application() else '?'} role={src.get_role_name()} edit={res}", flush=True)
                         if res:
                             cancel_auto_hide()
-                            # Don't pop straight back up if user manually hit 收起 on this exact control
                             key = (src.get_application().get_name() if src.get_application() else "", src.get_name() or "", src.get_role())
                             self.last_focus_obj = key
                             if self.manual_hidden_for_obj == key:
@@ -319,12 +319,14 @@ class TouchKeyboard:
                             schedule_auto_hide()
                     else:
                         if res:
+                            self.manual_hidden_for_obj = None
                             schedule_auto_hide()
-                except Exception:
-                    pass
+                except Exception as e:
+                    print(f"[atspi] err: {e}", flush=True)
 
             self._atspi_listener = Atspi.EventListener.new(on_focus)
             self._atspi_listener.register("object:state-changed:focused")
+            self._atspi_listener.register("focus:")
             print("[kbd] AT-SPI2 auto-show listener active", flush=True)
         except Exception as e:
             print(f"[kbd] AT-SPI2 unavailable: {e}", flush=True)
@@ -694,11 +696,9 @@ class TouchKeyboard:
             self.keys_box.show()
         self._render_bar()
 
-    def _on_alpha_press(self, widget, event, ch, sub_hint):
+    def _on_drag_begin(self, widget, ch, sub_hint):
         self.longpress_fired = False
         self.swipe_active = False
-        self.swipe_hint = sub_hint
-        self.press_start_y = event.y_root if event is not None else None
         if sub_hint:
             if self.longpress_id is not None:
                 GLib.source_remove(self.longpress_id)
@@ -713,23 +713,20 @@ class TouchKeyboard:
             self.longpress_id = GLib.timeout_add(380, fire_lp)
         out_ch = ch.upper() if (self.shifted or self.caps_lock) and not self.zh_mode else ch
         self._show_preview(widget, out_ch)
-        return False
 
-    def _on_alpha_motion(self, widget, event, ch, sub_hint):
-        if not sub_hint or self.press_start_y is None or self.longpress_fired:
-            return False
-        dy = self.press_start_y - event.y_root
-        if dy >= 28.0 and not self.swipe_active:
+    def _on_drag_update(self, widget, _ox, oy, ch, sub_hint):
+        if not sub_hint or self.longpress_fired:
+            return
+        if oy <= -24.0 and not self.swipe_active:
             self.swipe_active = True
             if self.longpress_id is not None:
                 GLib.source_remove(self.longpress_id)
                 self.longpress_id = None
             self._show_preview(widget, sub_hint)
-        elif dy < 20.0 and self.swipe_active:
+        elif oy > -16.0 and self.swipe_active:
             self.swipe_active = False
             out_ch = ch.upper() if (self.shifted or self.caps_lock) and not self.zh_mode else ch
             self._show_preview(widget, out_ch)
-        return False
 
     def _emit_sub_hint(self, sub_hint):
         if self.buffer:
@@ -737,19 +734,19 @@ class TouchKeyboard:
             self._clear_buffer()
         self._send_text(sub_hint)
 
-    def _on_alpha_release(self, _widget, ch, sub_hint):
+    def _on_drag_end(self, _widget, _ox, oy, ch, sub_hint):
         if self.longpress_id is not None:
             GLib.source_remove(self.longpress_id)
             self.longpress_id = None
-        was_swipe = self.swipe_active
+        was_swipe = self.swipe_active or (sub_hint is not None and oy <= -24.0)
         self.swipe_active = False
-        self.press_start_y = None
         if self.longpress_fired:
             self.longpress_fired = False
-            return False
+            return
         if was_swipe and sub_hint:
+            print(f"[kbd] swipe-up {ch} -> {sub_hint} (oy={oy:.1f})", flush=True)
             self._emit_sub_hint(sub_hint)
-            return False
+            return
         if self.zh_mode and not self.ctrl_on and not self.alt_on and not self.shifted and not self.caps_lock:
             self.buffer += ch.lower()
             self.cands = self.engine.query(self.buffer)
@@ -760,7 +757,6 @@ class TouchKeyboard:
             if self.shifted and not self.caps_lock:
                 self.shifted = False
                 self._render_keys()
-        return False
 
     def _on_backspace_press(self, *_):
         self._do_backspace()
@@ -843,7 +839,6 @@ class TouchKeyboard:
             disp = ch.lower()
         btn = Gtk.Button()
         btn.get_style_context().add_class("k")
-        btn.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
         if sub_hint:
             ov = Gtk.Overlay()
             lm = Gtk.Label(label=disp)
@@ -859,9 +854,14 @@ class TouchKeyboard:
             lm = Gtk.Label(label=disp)
             lm.get_style_context().add_class("k-main")
             btn.add(lm)
-        btn.connect("button-press-event", lambda w, e, c=ch, d=sub_hint: self._on_alpha_press(w, e, c, d))
-        btn.connect("motion-notify-event", lambda w, e, c=ch, d=sub_hint: self._on_alpha_motion(w, e, c, d))
-        btn.connect("button-release-event", lambda w, _e, c=ch, d=sub_hint: self._on_alpha_release(w, c, d))
+        # Gtk.GestureDrag works reliably for BOTH X11 touchscreen sequences and mouse drags!
+        gest = Gtk.GestureDrag.new(btn)
+        gest.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        gest.connect("drag-begin", lambda _g, _x, _y, w=btn, c=ch, d=sub_hint: self._on_drag_begin(w, c, d))
+        gest.connect("drag-update", lambda _g, ox, oy, w=btn, c=ch, d=sub_hint: self._on_drag_update(w, ox, oy, c, d))
+        gest.connect("drag-end", lambda _g, ox, oy, w=btn, c=ch, d=sub_hint: self._on_drag_end(w, ox, oy, c, d))
+        # Keep Python reference alive for lifetime of button
+        btn._swipe_gest = gest
         return btn
 
     def _render_keys(self):

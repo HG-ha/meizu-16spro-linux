@@ -24,6 +24,7 @@ import fcntl
 import math
 import os
 import struct
+import subprocess
 import sys
 import time
 
@@ -73,7 +74,7 @@ LONG_PRESS_SEC = 0.55
 TWO_TAP_MAX_SEC = 0.28
 TWO_TAP_MAX_MOVE_PX = 34.0
 SCROLL_STEP_PX = 30.0
-PINCH_STEP_PX = 56.0
+PINCH_STEP_PX = 48.0
 
 TOUCH_ADDR = 0x5d
 REG_DOZE_CTRL = 0x30f0
@@ -211,18 +212,15 @@ def emit_scroll(pfd, x, y, vsteps=0, hsteps=0):
 
 
 def emit_zoom(pfd, x, y, steps):
-    """Universal X11 zoom: Ctrl + ScrollWheel (+steps zoom in, -steps zoom out)."""
-    emit(pfd, EV_ABS, ABS_X, x)
-    emit(pfd, EV_ABS, ABS_Y, y)
-    emit(pfd, EV_SYN, SYN_REPORT, 0)
-    emit(pfd, EV_KEY, KEY_LEFTCTRL, 1)
-    emit(pfd, EV_SYN, SYN_REPORT, 0)
-    time.sleep(0.01)
-    emit(pfd, EV_REL, REL_WHEEL, steps)
-    emit(pfd, EV_SYN, SYN_REPORT, 0)
-    time.sleep(0.012)
-    emit(pfd, EV_KEY, KEY_LEFTCTRL, 0)
-    emit(pfd, EV_SYN, SYN_REPORT, 0)
+    """Universal X11 zoom via XTest (xdotool Ctrl+plus / Ctrl+minus) — reliable across libinput subdevices."""
+    key = "ctrl+plus" if steps > 0 else "ctrl+minus"
+    env = {"DISPLAY": ":0", "HOME": "/root", "PATH": "/usr/local/bin:/usr/bin:/bin"}
+    try:
+        subprocess.Popen(["xdotool", "key", "--clearmodifiers", key], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"[touch] pinch zoom {key} ({x},{y})", flush=True)
+    except OSError as e:
+        print(f"[touch] pinch zoom err: {e}", flush=True)
 
 
 def release_all_touch(ufd, active_slots):
@@ -274,7 +272,9 @@ def main():
     two_scroll_acc_y = 0.0
     two_scroll_acc_x = 0.0
     two_pinch_dist = 0.0
+    two_start_dist = 0.0
     two_pinch_mode = False
+    two_last_zoom_t = 0.0
     two_ever_more_than_two = False
     last_touch_t = 0.0
 
@@ -371,6 +371,7 @@ def main():
                     two_max_move = 0.0
                     two_scrolled = False
                     two_pinch_mode = False
+                    two_start_dist = cur_dist
                     two_pinch_dist = cur_dist
                     two_scroll_acc_y = 0.0
                     two_scroll_acc_x = 0.0
@@ -382,18 +383,19 @@ def main():
                     dist0 = math.hypot(mid_x - two_start_mid[0], mid_y - two_start_mid[1])
                     if dist0 > two_max_move:
                         two_max_move = dist0
+                    total_dd = abs(cur_dist - two_start_dist)
                     ddist = cur_dist - two_pinch_dist
-                    # If finger separation clearly changes relative to centroid move -> pinch-to-zoom!
-                    if (two_pinch_mode or abs(ddist) >= PINCH_STEP_PX) and abs(ddist) > math.hypot(dx, dy) * 0.8:
-                        if abs(ddist) >= PINCH_STEP_PX:
+                    # Compare cumulative finger-spread vs centroid move (much cleaner than noisy per-frame dx/dy!)
+                    if not two_pinch_mode and total_dd >= PINCH_STEP_PX and total_dd >= dist0 * 0.7:
+                        two_pinch_mode = True
+                    if two_pinch_mode:
+                        if abs(ddist) >= PINCH_STEP_PX and (now - two_last_zoom_t) >= 0.08:
                             zsteps = 1 if ddist > 0 else -1
-                            two_pinch_dist += zsteps * PINCH_STEP_PX
-                            two_pinch_mode = True
+                            two_pinch_dist = cur_dist
+                            two_last_zoom_t = now
                             two_scrolled = True
-                            if debug:
-                                print(f"GESTURE 2-finger pinch zoom={zsteps}", flush=True)
                             emit_zoom(pfd, int(mid_x), int(mid_y), zsteps)
-                    elif not two_pinch_mode:
+                    else:
                         two_scroll_acc_y += dy
                         two_scroll_acc_x += dx
                         vsteps = 0
