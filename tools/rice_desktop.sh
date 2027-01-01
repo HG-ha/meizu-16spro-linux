@@ -962,7 +962,7 @@ pkill xfce4-panel 2>/dev/null || true
 sleep 0.5
 xfconf-query -c xfce4-panel -p /panels/dark-mode -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 96
+xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 96 -n -t int 2>/dev/null || xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 96 -t uint
 xfconf-query -c xfce4-panel -p /panels/panel-1/nrows -n -t int -s 1
 xfconf-query -c xfce4-panel -p /panels/panel-1/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-1/length-adjust -n -t bool -s false
@@ -970,7 +970,7 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-1/position -n -t string -s "p=6;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-1/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 44
+xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -s 44 -n -t int 2>/dev/null || xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -s 44 -t uint
 
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -n -t string -s " 应用"
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -n -t bool -s true
@@ -996,7 +996,7 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
 # 7. Bottom Dock: bold 64px monochrome icons inside 180x102 matte-graphite tactile cards (128px max XFCE panel height!)
 #    [ 终端 · 文件 (· 浏览器) ] │ [ 键盘 · 电源 ]
 xfconf-query -c xfce4-panel -p /panels/panel-2/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t int -s 128
+xfconf-query -c xfce4-panel -p /panels/panel-2/size -s 128 -n -t int 2>/dev/null || xfconf-query -c xfce4-panel -p /panels/panel-2/size -s 128 -t uint
 xfconf-query -c xfce4-panel -p /panels/panel-2/nrows -n -t int -s 1
 xfconf-query -c xfce4-panel -p /panels/panel-2/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-2/length-adjust -n -t bool -s false
@@ -1004,7 +1004,7 @@ xfconf-query -c xfce4-panel -p /panels/panel-2/autohide-behavior -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-2/position -n -t string -s "p=8;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-2/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-2/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s 64
+xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -s 64 -n -t int 2>/dev/null || xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -s 64 -t uint
 
 mkdir -p /root/.config/xfce4/panel/launcher-13 \
          /root/.config/xfce4/panel/launcher-14 \
