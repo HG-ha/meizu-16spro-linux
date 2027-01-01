@@ -439,7 +439,33 @@ def run_ui():
 
     def close_active_win(*_):
         close_menu()
-        subprocess.Popen(["xdotool", "getactivewindow", "windowclose"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Never close desktop wallpaper (xfdesktop), panel/dock, or OSK when no app window is focused!
+        try:
+            wid = subprocess.check_output(["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL).strip()
+            if not wid:
+                show_toast("当前没有可关闭的窗口", None)
+                return
+            wcls = ""
+            try:
+                wcls = subprocess.check_output(
+                    ["xdotool", "getwindowclassname", wid], text=True, stderr=subprocess.DEVNULL
+                ).strip().lower()
+            except Exception:
+                pass
+            wname = ""
+            try:
+                wname = subprocess.check_output(
+                    ["xdotool", "getwindowname", wid], text=True, stderr=subprocess.DEVNULL
+                ).strip().lower()
+            except Exception:
+                pass
+            protected = ("xfdesktop", "xfce4-panel", "m1973-keyboard", "hw_buttons", "desktop", "桌面")
+            if any(p in wcls for p in protected) or wname in ("desktop", "桌面", "m1973-keyboard"):
+                show_toast("当前没有可关闭的窗口", None)
+                return
+            subprocess.Popen(["xdotool", "windowclose", wid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            show_toast("当前没有可关闭的窗口", None)
 
     def close_menu(*_):
         if state["menu"] is not None:

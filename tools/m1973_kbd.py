@@ -165,6 +165,9 @@ class TouchKeyboard:
         self.repeat_id = None
         self.longpress_id = None
         self.longpress_fired = False
+        self.press_start_y = None
+        self.swipe_active = False
+        self.swipe_hint = None
         self.last_shift_t = 0.0
 
         self._load_css()
@@ -593,33 +596,61 @@ class TouchKeyboard:
             self.keys_box.show()
         self._render_bar()
 
-    def _on_alpha_press(self, widget, ch, digit_hint):
+    def _on_alpha_press(self, widget, event, ch, sub_hint):
         self.longpress_fired = False
-        if digit_hint:
+        self.swipe_active = False
+        self.swipe_hint = sub_hint
+        self.press_start_y = event.y_root if event is not None else None
+        if sub_hint:
             if self.longpress_id is not None:
                 GLib.source_remove(self.longpress_id)
 
             def fire_lp():
                 self.longpress_fired = True
                 self.longpress_id = None
-                self._show_preview(widget, digit_hint)
-                if self.buffer:
-                    self._send_text(self.buffer)
-                    self._clear_buffer()
-                self._send_text(digit_hint)
+                self._show_preview(widget, sub_hint)
+                self._emit_sub_hint(sub_hint)
                 return False
 
-            self.longpress_id = GLib.timeout_add(360, fire_lp)
+            self.longpress_id = GLib.timeout_add(380, fire_lp)
         out_ch = ch.upper() if (self.shifted or self.caps_lock) and not self.zh_mode else ch
         self._show_preview(widget, out_ch)
         return False
 
-    def _on_alpha_release(self, _widget, ch):
+    def _on_alpha_motion(self, widget, event, ch, sub_hint):
+        if not sub_hint or self.press_start_y is None or self.longpress_fired:
+            return False
+        dy = self.press_start_y - event.y_root
+        if dy >= 28.0 and not self.swipe_active:
+            self.swipe_active = True
+            if self.longpress_id is not None:
+                GLib.source_remove(self.longpress_id)
+                self.longpress_id = None
+            self._show_preview(widget, sub_hint)
+        elif dy < 20.0 and self.swipe_active:
+            self.swipe_active = False
+            out_ch = ch.upper() if (self.shifted or self.caps_lock) and not self.zh_mode else ch
+            self._show_preview(widget, out_ch)
+        return False
+
+    def _emit_sub_hint(self, sub_hint):
+        if self.buffer:
+            self._send_text(self.buffer)
+            self._clear_buffer()
+        self._send_text(sub_hint)
+
+    def _on_alpha_release(self, _widget, ch, sub_hint):
         if self.longpress_id is not None:
             GLib.source_remove(self.longpress_id)
             self.longpress_id = None
+        was_swipe = self.swipe_active
+        self.swipe_active = False
+        self.press_start_y = None
         if self.longpress_fired:
             self.longpress_fired = False
+            return False
+        if was_swipe and sub_hint:
+            self._emit_sub_hint(sub_hint)
             return False
         if self.zh_mode and not self.ctrl_on and not self.alt_on and not self.shifted and not self.caps_lock:
             self.buffer += ch.lower()
@@ -708,18 +739,19 @@ class TouchKeyboard:
         self._render_bar()
         self._render_keys()
 
-    def _make_alpha_btn(self, ch, digit_hint=None):
+    def _make_alpha_btn(self, ch, sub_hint=None):
         disp = ch.upper() if (self.shifted or self.caps_lock) and not self.zh_mode else ch.upper()
         if not self.shifted and not self.caps_lock and not self.zh_mode:
             disp = ch.lower()
         btn = Gtk.Button()
         btn.get_style_context().add_class("k")
-        if digit_hint:
+        btn.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
+        if sub_hint:
             ov = Gtk.Overlay()
             lm = Gtk.Label(label=disp)
             lm.get_style_context().add_class("k-main")
             ov.add(lm)
-            ls = Gtk.Label(label=digit_hint)
+            ls = Gtk.Label(label=sub_hint)
             ls.get_style_context().add_class("k-sub")
             ls.set_halign(Gtk.Align.END)
             ls.set_valign(Gtk.Align.START)
@@ -729,8 +761,9 @@ class TouchKeyboard:
             lm = Gtk.Label(label=disp)
             lm.get_style_context().add_class("k-main")
             btn.add(lm)
-        btn.connect("button-press-event", lambda w, _e, c=ch, d=digit_hint: self._on_alpha_press(w, c, d))
-        btn.connect("button-release-event", lambda w, _e, c=ch: self._on_alpha_release(w, c))
+        btn.connect("button-press-event", lambda w, e, c=ch, d=sub_hint: self._on_alpha_press(w, e, c, d))
+        btn.connect("motion-notify-event", lambda w, e, c=ch, d=sub_hint: self._on_alpha_motion(w, e, c, d))
+        btn.connect("button-release-event", lambda w, _e, c=ch, d=sub_hint: self._on_alpha_release(w, c, d))
         return btn
 
     def _render_keys(self):
@@ -744,11 +777,13 @@ class TouchKeyboard:
                 box1.pack_start(self._make_alpha_btn(ch, dh), True, True, 0)
             self.keys_box.pack_start(box1, True, True, 0)
 
+            r2 = [("a", "@"), ("s", "#"), ("d", "$"), ("f", "%"), ("g", "&"),
+                  ("h", "-"), ("j", "/"), ("k", "("), ("l", ")")]
             box2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
             box2.set_margin_start(36)
             box2.set_margin_end(36)
-            for ch in "asdfghjkl":
-                box2.pack_start(self._make_alpha_btn(ch), True, True, 0)
+            for ch, sh in r2:
+                box2.pack_start(self._make_alpha_btn(ch, sh), True, True, 0)
             self.keys_box.pack_start(box2, True, True, 0)
 
             box3 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
@@ -761,8 +796,9 @@ class TouchKeyboard:
             b_sh.connect("clicked", self._on_shift)
             box3.pack_start(b_sh, False, False, 0)
 
-            for ch in "zxcvbnm":
-                box3.pack_start(self._make_alpha_btn(ch), True, True, 0)
+            r3 = [("z", "*"), ("x", "\""), ("c", "'"), ("v", ":"), ("b", ";"), ("n", "!"), ("m", "?")]
+            for ch, sh in r3:
+                box3.pack_start(self._make_alpha_btn(ch, sh), True, True, 0)
 
             b_bs = Gtk.Button(label="⌫")
             b_bs.get_style_context().add_class("k")
