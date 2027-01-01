@@ -256,6 +256,11 @@ def main():
     two_scroll_acc_y = 0.0
     two_scroll_acc_x = 0.0
     two_ever_more_than_two = False
+    last_touch_t = 0.0
+
+    def poll_sleep(ts):
+        # 166 Hz while actively touching, relax to 60 Hz when idle to reduce I2C IRQ/CPU load
+        return 0.006 if (ts - last_touch_t) < 0.35 else 0.016
 
     try:
         while True:
@@ -284,7 +289,7 @@ def main():
                 continue
 
             if not (hdr[0] & 0x80):
-                time.sleep(0.006)
+                time.sleep(poll_sleep(now))
                 continue
 
             cnt = hdr[1] & 0x0f
@@ -297,6 +302,7 @@ def main():
 
             cur = {}
             if cnt > 0:
+                last_touch_t = now
                 try:
                     data = i2c_read(ifd, REG_EVENT + 2, cnt * BYTES_PER_POINT)
                 except OSError:
@@ -429,7 +435,7 @@ def main():
                 i2c_write(ifd, REG_EVENT, b"\x00")
             except OSError:
                 pass
-            time.sleep(0.006)
+            time.sleep(poll_sleep(now))
     finally:
         for fd in (ufd, pfd):
             try:

@@ -506,8 +506,11 @@
 	snps,dis_enblslpm_quirk;
 };
 
+/* Disabled by default until WCN3990 WCSS_WLAN1_GDSCR/SRPLL bring-up completes:
+ * qcom_q6v5_pas has auto_boot=true, so leaving it okay causes immediate modem
+ * crash-loops (and correlates with CPU4 RCU stalls). Flip to "okay" when testing Wi-Fi. */
 &remoteproc_mpss {
-	status = "okay";
+	status = "disabled";
 	firmware-name = "qcom/sm8150/modem.mdt";
 };
 

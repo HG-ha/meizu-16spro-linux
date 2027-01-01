@@ -205,41 +205,41 @@ def run_ui():
     label.hud-text {
         color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 14px;
+        font-size: 26px;
         font-weight: 600;
     }
     label.sheet-brand {
         color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 17px;
+        font-size: 32px;
         font-weight: 600;
-        letter-spacing: 0.6px;
+        letter-spacing: 0.8px;
     }
     label.sheet-meta {
         color: #787772;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 10px;
-        letter-spacing: 1.2px;
+        font-size: 16px;
+        letter-spacing: 1.4px;
     }
     label.chip {
         background-color: #151518;
         border: 1px solid #232327;
-        border-radius: 10px;
-        color: #A6A5A0;
+        border-radius: 12px;
+        color: #B4B3AE;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 11px;
-        padding: 4px 10px;
+        font-size: 18px;
+        padding: 6px 14px;
     }
     label.tile-title {
         color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 13px;
+        font-size: 24px;
         font-weight: 600;
     }
     label.tile-sub {
-        color: #7A7974;
+        color: #84837E;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 10px;
+        font-size: 17px;
     }
     button.tile {
         background-color: #141417;
@@ -262,12 +262,12 @@ def run_ui():
         background-color: #141417;
         background-image: none;
         border: 1px solid #232327;
-        border-radius: 14px;
+        border-radius: 16px;
         color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 13px;
+        font-size: 24px;
         font-weight: 600;
-        padding: 13px 18px;
+        padding: 18px 22px;
         box-shadow: none;
         text-shadow: none;
     }
@@ -279,12 +279,12 @@ def run_ui():
         background-color: #09090B;
         background-image: none;
         border: 1px solid #1D1D21;
-        border-radius: 14px;
+        border-radius: 16px;
         color: #8C8B86;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 13px;
+        font-size: 24px;
         font-weight: 600;
-        padding: 12px 18px;
+        padding: 16px 22px;
         box-shadow: none;
         text-shadow: none;
     }
@@ -529,7 +529,7 @@ def run_ui():
         win.set_keep_above(True)
         win.set_skip_taskbar_hint(True)
         win.set_position(Gtk.WindowPosition.CENTER)
-        win.set_size_request(700, -1)
+        win.set_size_request(860, -1)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         root.set_margin_start(32)
@@ -592,7 +592,7 @@ def run_ui():
 
         t_reboot = make_tile(
             "reboot", FG_INK, BG_MED,
-            "重启手机", "Reboot", "tile-reboot",
+            "重启回 Flyme", "长按音量+进 Linux", "tile-reboot",
             do_reboot,
         )
         t_power = make_tile(

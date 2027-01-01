@@ -172,7 +172,11 @@ XCONF
     cp /tools/extract_firmware.sh /usr/local/bin/extract_firmware.sh
     cp /tools/start_services.sh /usr/local/bin/start_services.sh
     cp /tools/rice_desktop.sh /usr/local/bin/rice_desktop.sh
-    chmod +x /usr/local/bin/gt9886_touch.py /usr/local/bin/toggle_osk.sh /usr/local/bin/hw_buttons.py /usr/local/bin/gen_wallpaper.py /usr/local/bin/extract_firmware.sh /usr/local/bin/start_services.sh /usr/local/bin/rice_desktop.sh
+    cp /tools/wifi_settings.sh /usr/local/bin/wifi_settings.sh
+    cp /tools/m1973_kbd.py /usr/local/bin/m1973_kbd.py
+    mkdir -p /usr/local/share
+    [ -f /tools/m1973_pinyin.json.gz ] && cp -f /tools/m1973_pinyin.json.gz /usr/local/share/m1973_pinyin.json.gz
+    chmod +x /usr/local/bin/gt9886_touch.py /usr/local/bin/toggle_osk.sh /usr/local/bin/hw_buttons.py /usr/local/bin/gen_wallpaper.py /usr/local/bin/extract_firmware.sh /usr/local/bin/start_services.sh /usr/local/bin/rice_desktop.sh /usr/local/bin/wifi_settings.sh /usr/local/bin/m1973_kbd.py
 
     # Bake compressed Style 6 JPEG wallpapers (~335 KB total vs 3.1 MB PNG!)
     mkdir -p /usr/share/backgrounds/meizu
@@ -195,7 +199,7 @@ Type=Application
 Name=Wi-Fi & 网络设置
 Name[zh_CN]=Wi-Fi 与网络设置
 Comment=管理 Wi-Fi 与网络连接 (NetworkManager)
-Exec=nm-connection-editor
+Exec=/usr/local/bin/wifi_settings.sh
 Icon=network-wireless
 Terminal=false
 Categories=Settings;Network;

@@ -201,7 +201,7 @@ def write_xpm(name, w, h, palette, rows):
     with open(os.path.join(THEME_DIR, name + ".xpm"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
-H_TITLE = 42
+H_TITLE = 52
 STYLES = {
     "active":   ("#121214", "#28282C", "#1C1C20"),
     "inactive": ("#0B0B0C", "#1A1A1D", "#141416"),
@@ -222,7 +222,7 @@ for st, (bg, rim, sep) in STYLES.items():
     write_xpm(f"bottom-left-{st}", 4, 4, pal, ["rbbb", "rbbb", "rbbb", "rrrr"])
     write_xpm(f"bottom-right-{st}", 4, 4, pal, ["bbbr", "bbbr", "bbbr", "rrrr"])
 
-BW, BH = 36, H_TITLE
+BW, BH = 46, H_TITLE
 CX, CY = (BW - 1) / 2.0, (BH - 1) / 2.0
 
 def seg_dist(px, py, x1, y1, x2, y2):
@@ -234,7 +234,7 @@ def seg_dist(px, py, x1, y1, x2, y2):
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
 def glyph_dist(kind, x, y):
-    r = 5.2
+    r = 7.0
     if kind == "hide":
         return seg_dist(x, y, CX - r, CY + 1.0, CX + r, CY + 1.0)
     if kind in ("maximize", "maximize-toggled"):
@@ -341,26 +341,28 @@ window.xfce4-panel,
 #applicationmenu-button,
 #clock-button,
 .xfce4-panel .tasklist button {
-    min-height: 40px;
-    padding: 0 12px;
-    margin: 8px 4px 4px 4px;
-    border-radius: 12px;
+    min-height: 48px;
+    padding: 0 14px;
+    margin: 10px 4px 6px 4px;
+    border-radius: 14px;
     background-color: transparent;
     border: none;
 }
 
 #applicationmenu-button {
-    margin-left: 88px;
+    margin-left: 72px;
+    font-size: 24px;
 }
 
 #clock-button {
-    margin-right: 88px;
+    margin-right: 72px;
+    font-size: 24px;
 }
 
 /* Tasklist: matte graphite active surface + subtle 2px warm off-white underline */
 .xfce4-panel .tasklist button {
-    padding: 0 6px;
-    min-width: 44px;
+    padding: 0 8px;
+    min-width: 56px;
     color: #8C8B86;
 }
 .xfce4-panel .tasklist button > box,
@@ -378,13 +380,13 @@ window.xfce4-panel,
 /* Bottom Dock: frameless floating monochrome linear icons on true OLED black */
 .xfce4-panel .launcher button,
 .xfce4-panel .launcher togglebutton {
-    min-width: 72px;
-    min-height: 60px;
-    padding: 6px;
-    margin: 12px 10px 28px 10px;
+    min-width: 104px;
+    min-height: 82px;
+    padding: 8px;
+    margin: 14px 14px 32px 14px;
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 18px;
+    border-radius: 22px;
 }
 
 .xfce4-panel .launcher button:hover,
@@ -432,6 +434,7 @@ CSS
 
 cat >/root/.config/gtk-3.0/settings.ini <<'GTKINI'
 [Settings]
+gtk-theme-name=Adwaita-dark
 gtk-double-click-time=450
 gtk-double-click-distance=36
 gtk-dnd-drag-threshold=20
@@ -472,12 +475,12 @@ FONTCFG
 fc-cache -f >/dev/null 2>&1 || true
 
 xfconf-query -c xsettings -p /Gdk/WindowScalingFactor -n -t int -s 1
-xfconf-query -c xsettings -p /Xft/DPI -n -t int -s 144
+xfconf-query -c xsettings -p /Xft/DPI -n -t int -s 204
 xfconf-query -c xsettings -p /Xft/Antialias -n -t int -s 1
 xfconf-query -c xsettings -p /Xft/HintStyle -n -t string -s "hintslight"
 xfconf-query -c xsettings -p /Xft/RGBA -n -t string -s "none"
 xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "Adwaita-dark"
-xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s "Noto Sans CJK SC 10"
+xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s "Noto Sans CJK SC 9"
 # Touch-friendly double-tap & drag thresholds for 403 PPI (default 5px is 0.3mm!)
 xfconf-query -c xsettings -p /Net/DoubleClickTime -n -t int -s 450
 xfconf-query -c xsettings -p /Net/DoubleClickDistance -n -t int -s 36
@@ -492,8 +495,8 @@ xfconf-query -c xfwm4 -p /general/theme -n -t string -s "Meizu-OLED-Dark"
 xfconf-query -c xfwm4 -p /general/title_font -n -t string -s "Noto Sans CJK SC Bold 10"
 xfconf-query -c xfwm4 -p /general/button_layout -n -t string -s "|HMC"
 xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false
-xfconf-query -c xfwm4 -p /general/margin_top -n -t int -s 96
-xfconf-query -c xfwm4 -p /general/margin_bottom -n -t int -s 138
+xfconf-query -c xfwm4 -p /general/margin_top -n -t int -s 108
+xfconf-query -c xfwm4 -p /general/margin_bottom -n -t int -s 164
 xfconf-query -c xfwm4 -p /general/margin_left -n -t int -s 28
 xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s 28
 xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/power-button-action -n -t uint -s 3 2>/dev/null || true
@@ -503,7 +506,7 @@ pkill xfce4-panel 2>/dev/null || true
 sleep 0.5
 xfconf-query -c xfce4-panel -p /panels/dark-mode -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 62
+xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 74
 xfconf-query -c xfce4-panel -p /panels/panel-1/nrows -n -t int -s 1
 xfconf-query -c xfce4-panel -p /panels/panel-1/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-1/length-adjust -n -t bool -s false
@@ -511,7 +514,7 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-1/position -n -t string -s "p=6;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-1/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 22
+xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 32
 
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -n -t string -s " 应用"
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -n -t bool -s true
@@ -535,7 +538,7 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
 # 7. Bottom Dock: 5 cohesive monochrome icons grouped by a hairline separator
 #    [ 终端 · 文件 · 浏览器 ] │ [ 键盘 · 电源 ]
 xfconf-query -c xfce4-panel -p /panels/panel-2/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t int -s 110
+xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t int -s 134
 xfconf-query -c xfce4-panel -p /panels/panel-2/nrows -n -t int -s 1
 xfconf-query -c xfce4-panel -p /panels/panel-2/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-2/length-adjust -n -t bool -s false
@@ -543,7 +546,7 @@ xfconf-query -c xfce4-panel -p /panels/panel-2/autohide-behavior -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-2/position -n -t string -s "p=8;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-2/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-2/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s 30
+xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s 48
 
 mkdir -p /root/.config/xfce4/panel/launcher-13 \
          /root/.config/xfce4/panel/launcher-14 \
@@ -621,8 +624,14 @@ xfconf-query -c xfce4-panel -p /plugins/plugin-23 -n -t string -s "separator"
 xfconf-query -c xfce4-panel -p /plugins/plugin-23/expand -n -t bool -s false
 xfconf-query -c xfce4-panel -p /plugins/plugin-23/style -n -t uint -s 1
 
-xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids -n -a \
-    -t int -s 21 -t int -s 13 -t int -s 14 -t int -s 15 -t int -s 23 -t int -s 19 -t int -s 20 -t int -s 22
+# Show browser launcher only when Chromium/Chrome is installed (keeps Lite dock clean)
+if [ -x /usr/local/bin/chrome ]; then
+    xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids -n -a \
+        -t int -s 21 -t int -s 13 -t int -s 14 -t int -s 15 -t int -s 23 -t int -s 19 -t int -s 20 -t int -s 22
+else
+    xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids -n -a \
+        -t int -s 21 -t int -s 13 -t int -s 14 -t int -s 23 -t int -s 19 -t int -s 20 -t int -s 22
+fi
 
 # 8. Wallpaper on every xfdesktop monitor/workspace path & hide desktop clutter
 xfconf-query -c xfce4-desktop -p /desktop-icons/style -n -t int -s 0
@@ -648,7 +657,7 @@ ColorForeground=#E6E5E0
 ColorBackground=#0B0B0C
 ColorCursor=#C84B31
 ColorPalette=#1C1C1F;#C85A48;#7FA886;#C9A563;#7B95B2;#A68BB3;#7AA8A6;#CBCAC4;#52524E;#DF7665;#9BC2A1;#DFBE80;#99B2CC;#C0A8CC;#98C2C0;#ECEBE6
-FontName=DejaVu Sans Mono 9
+FontName=DejaVu Sans Mono 8
 BackgroundMode=TERMINAL_BACKGROUND_SOLID
 ScrollingBar=TERMINAL_SCROLLBAR_NONE
 MiscMenubarDefault=FALSE
@@ -657,7 +666,7 @@ TERM
 xfconf-query -c xfce4-terminal -p /misc-borders-default -n -t bool -s true 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /misc-menubar-default -n -t bool -s false 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /scrolling-bar -n -t string -s "TERMINAL_SCROLLBAR_NONE" 2>/dev/null || true
-xfconf-query -c xfce4-terminal -p /font-name -n -t string -s "DejaVu Sans Mono 9" 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /font-name -n -t string -s "DejaVu Sans Mono 8" 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /color-background -n -t string -s "#0B0B0C" 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /color-foreground -n -t string -s "#E6E5E0" 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /color-cursor -n -t string -s "#C84B31" 2>/dev/null || true
@@ -670,7 +679,7 @@ xfdesktop --display=:0 >/dev/null 2>&1 &
 xfce4-panel >/dev/null 2>&1 &
 sleep 1.2
 xfdesktop --reload >/dev/null 2>&1 || true
-xfce4-terminal --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=74x26+104+150 -e "sh -c 'fastfetch; echo; echo \"[触控] 单击打开文件 · 长按/双指轻点右键 · 双指滚动\"; echo \"[按键] 短按电源息屏 · 长按电源菜单 · 音量+ & - 唤起键盘\"; echo \"[SSH ] root@172.16.42.1 (密码: linux)\"; exec sh'" >/dev/null 2>&1 &
+xfce4-terminal --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=64x24+68+152 -e "sh -c 'fastfetch; echo; echo \"[触控] 单击打开文件 · 长按/双指轻点右键 · 双指滚动\"; echo \"[按键] 短按电源息屏 · 长按电源菜单 · 音量+ & - 唤起键盘\"; echo \"[SSH ] root@172.16.42.1 (密码: linux)\"; exec sh'" >/dev/null 2>&1 &
 
 # Conditional nm-applet: only launch when a real wireless iface (wlan*) exists,
 # avoiding the jarring red-X wired icon mistaken for VPN!
@@ -682,13 +691,14 @@ else
     pkill -x nm-applet 2>/dev/null || true
 fi
 
-# Only launch blueman-applet if a real BT adapter (hci*) exists
-if ls /sys/class/bluetooth/hci* >/dev/null 2>&1; then
+# Only launch blueman-applet if BlueZ actually has an initialized controller
+if command -v bluetoothctl >/dev/null 2>&1 && bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
     if command -v blueman-applet >/dev/null 2>&1 && ! pgrep -x blueman-applet >/dev/null 2>&1; then
         nohup blueman-applet >/tmp/blueman-applet.log 2>&1 &
     fi
 else
     pkill -x blueman-applet 2>/dev/null || true
+    pkill -x blueman-tray 2>/dev/null || true
 fi
 
 if [ -x /usr/lib/xfce4/notifyd/xfce4-notifyd ] && ! pgrep -x xfce4-notifyd >/dev/null 2>&1; then

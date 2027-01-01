@@ -133,8 +133,10 @@ Section "Screen"
 EndSection
 XCONF
 
-    # Copy device scripts
-    cp /tools/gt9886_touch.py /tools/toggle_osk.sh /tools/hw_buttons.py /tools/gen_wallpaper.py /tools/extract_firmware.sh /tools/start_services.sh /tools/rice_desktop.sh /usr/local/bin/
+    # Copy device scripts & offline Rime Pinyin dictionary
+    cp /tools/gt9886_touch.py /tools/toggle_osk.sh /tools/hw_buttons.py /tools/gen_wallpaper.py /tools/extract_firmware.sh /tools/start_services.sh /tools/rice_desktop.sh /tools/wifi_settings.sh /tools/m1973_kbd.py /usr/local/bin/
+    mkdir -p /usr/local/share
+    [ -f /tools/m1973_pinyin.json.gz ] && cp -f /tools/m1973_pinyin.json.gz /usr/local/share/m1973_pinyin.json.gz
     chmod +x /usr/local/bin/*.py /usr/local/bin/*.sh
 
     # Bake compressed Style 6 JPEG wallpapers (~335 KB total vs 3.1 MB PNG!)
@@ -168,7 +170,7 @@ NMCFG
 Version=1.0
 Type=Application
 Name=Wi-Fi 与网络设置
-Exec=nm-connection-editor
+Exec=/usr/local/bin/wifi_settings.sh
 Icon=network-wireless
 Terminal=false
 Categories=Settings;Network;

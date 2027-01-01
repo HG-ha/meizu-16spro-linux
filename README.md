@@ -34,11 +34,15 @@
 ## 📱 实机预览
 
 <p align="center">
-  <img src="docs/assets/boot-splash.png" alt="Meizu 16s Pro Pure OLED Boot Splash" width="240" />
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/assets/desktop.png" alt="Meizu 16s Pro XuanMo Graphite Desktop Live Framebuffer Screenshot" width="240" />
+  <img src="docs/assets/boot-splash.png" alt="Meizu 16s Pro Pure OLED Boot Splash" width="180" />
+  &nbsp;&nbsp;
+  <img src="docs/assets/desktop.png" alt="Meizu 16s Pro XuanMo Graphite Desktop Live Framebuffer Screenshot" width="180" />
+  &nbsp;&nbsp;
+  <img src="docs/assets/keyboard.png" alt="WeChat-style Touch Pinyin Keyboard 403 PPI" width="180" />
+  &nbsp;&nbsp;
+  <img src="docs/assets/linuxboot-app.png" alt="Linux Boot v3.1 Android App" width="180" />
   <br />
-  <sub>左：<code>45.9 KB</code> 纯黑 OLED 开机闪屏（<code>MEIZU / 16s PRO · 追求源于热爱 · 极致源于梦想</code> + 实时进度条） · 右：真机 <code>/dev/fb0</code> 抓取的「玄墨 · 石墨」桌面（Style 6 水墨孤峰 + 5 枚自绘单色线性 SVG 图标 + 抗锯齿 <code>— □ ×</code> 标题栏）</sub>
+  <sub>纯黑 OLED 开机闪屏 · 「玄墨 · 石墨」桌面（<code>403 PPI</code> 缩放） · 微信输入法风格触控拼音键盘（<code>24,000</code> 高频词） · <code>Linux Boot v3.1</code> 安装器（<code>2×2</code> Bento + 进度环）</sub>
 </p>
 
 ---
@@ -48,11 +52,11 @@
 | 维度 | 核心能力 |
 | :--- | :--- |
 | **脱离电脑直进桌面** | `339.9 MB` `zstd` SquashFS 精简桌面（`m1973-lite.sqfs`）存放在未加密 `/dev/sda14`（`cache`），`tmpfs` overlay 层提供 `2 GB` 可写运行空间、重启洁净如新；也支持独立 `LABEL=m1973-linux` ext4 分区完整持久化 |
-| **仪式感开机闪屏** | `initramfs/splash.fb.gz`（仅 `45.9 KB`），`0.03s` 直绘 `1080×2232` 纯黑 AMOLED 闪屏与 `400×3` 暖白/朱砂进度条，静音无缝切入桌面 |
+| **仪式感开机闪屏** | `initramfs/splash.fb.gz`（仅 `45.9 KB`），`0.03s` 直绘 `1080×2232` 纯黑 AMOLED 闪屏，分段真实进度条（`12→56%` 挂载 → `64→96%` 服务与桌面初始化），在 Xorg 接管 `/dev/fb0` 前干净收尾 |
 | **「玄墨 · 石墨」工业 UI** | Neon 审计重构的 Leica / Braun 极简美学：纯黑 `#000000` 融边、`#ECEBE6` 暖白排版、单点 `#C84B31` 朱砂点缀、5 枚统一 `1.8px` 单色 SVG Dock（`终端 · 文件 · 浏览器 │ 键盘 · 电源`）与压缩版 JPEG Style 6 壁纸（`-90%` 体积） |
 | **手机级触控手势** | Goodix GT9886 I2C Doze 解锁（`0x30F0=0xAA`）+ `uinput` 10 指 MT Protocol B：`20px` 点击防抖锚点、**长按 550ms 右键菜单**、**双指轻点右键**、**双指自然滚动**、Thunar 单击打开、`36px / 450ms` 双击容差 |
 | **实体按键与真实遥测** | `pm8941_pwrkey` / `resin` / `gpio-keys`（`event0/1/2`）：短按电源纯黑息屏/唤醒、长按/Dock 电源键唤起 2×2 石墨控制面板（含 `pm8150b_adc` **真实电池电压 / USB 充电状态**、27 路温区、触控键盘、重启回 Flyme、关机） |
-| **一键安装工具链** | Android 端 `LinuxBoot.apk` v2.1（检测/备份/SHA-256 校验刷内核/部署 `cache` 桌面/Magisk 防还原/一键重置/一键还原）+ PC 端 [install-linux.ps1](tools/install-linux.ps1)（已解锁但无 Root 也可用） |
+| **一键安装工具链** | Android 端 `LinuxBoot.apk` v3.1（「玄墨 · 石墨」2×2 Bento 状态卡 + 圆形进度环 + 实时检测 `recovery` 是否被还原 + 自动兼容 Flyme 官方 Root / Magisk + 一键安装/更新/重置/还原）+ PC 端 [install-linux.ps1](tools/install-linux.ps1) |
 | **社区生态 & Docker** | Alpine `v3.25.1`（`main` + `community` 28,500+ 包），内核已内建 `OVERLAY_FS` / `SQUASHFS_ZSTD` / `CGROUPS` / `USER_NS` / `NETFILTER` / `BRIDGE` / `VETH` / `SECCOMP` |
 
 ---

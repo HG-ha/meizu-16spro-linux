@@ -34,47 +34,53 @@ if [ -c /dev/fb0 ] && [ -s /splash.fb.gz ]; then
     fi
 fi
 
+# Prebuild 400-pixel BGRA progress fill (#ECEBE6) and 4-pixel Leica tip (#C84B31) once.
+# Both init and start_services.sh reuse these files via fast dd calls (no slow shell loops).
+build_pbar_assets() {
+    [ "$SPLASH_ACTIVE" = "1" ] || return 0
+    local fill=/run/m1973_pbar_fill
+    local tip=/run/m1973_pbar_tip
+    local tmp=/run/m1973_pbar_16
+    if [ ! -s "$fill" ]; then
+        printf '\xe6\xeb\xec\xff\xe6\xeb\xec\xff\xe6\xeb\xec\xff\xe6\xeb\xec\xff' > "$tmp"
+        : > "$fill"
+        local i=0
+        while [ "$i" -lt 100 ]; do
+            cat "$tmp" >> "$fill"
+            i=$(( i + 1 ))
+        done
+        cp -f "$tmp" "$tip"
+        rm -f "$tmp"
+    fi
+    : > /run/m1973_splash_active
+}
+
 # Precision 400x3 progress bar at x=340..740, y=1560..1562 (#ECEBE6 fill + #C84B31 tip)
 draw_progress() {
     [ "$SPLASH_ACTIVE" = "1" ] || return 0
+    [ -s /run/m1973_pbar_fill ] || build_pbar_assets
     local pct="${1:-0}"
     [ "$pct" -lt 0 ] && pct=0
     [ "$pct" -gt 100 ] && pct=100
     local fill=$(( pct * 400 / 100 ))
     [ "$fill" -le 0 ] && return 0
 
-    local tmp=/tmp/.pbar
-    local tip=0
     local body="$fill"
+    local tip_px=0
     if [ "$fill" -gt 4 ]; then
         body=$(( fill - 4 ))
-        tip=4
+        tip_px=4
     fi
-    # Generate raw BGRA bytes for one row (4 bytes/pixel)
-    local i=0
-    : > "$tmp"
-    local chunk='\xe6\xeb\xec\xff\xe6\xeb\xec\xff\xe6\xeb\xec\xff\xe6\xeb\xec\xff'
-    while [ $(( i + 4 )) -le "$body" ]; do
-        printf "$chunk" >> "$tmp"
-        i=$(( i + 4 ))
-    done
-    while [ "$i" -lt "$body" ]; do
-        printf '\xe6\xeb\xec\xff' >> "$tmp"
-        i=$(( i + 1 ))
-    done
-    local t=0
-    while [ "$t" -lt "$tip" ]; do
-        printf '\x31\x4b\xc8\xff' >> "$tmp"
-        t=$(( t + 1 ))
-    done
     # Stride is 1080 px/row; write rows 1560, 1561, 1562
     for row in 1560 1561 1562; do
-        dd if="$tmp" of=/dev/fb0 bs=4 seek=$(( row * 1080 + 340 )) conv=notrunc 2>/dev/null || true
+        local base=$(( row * 1080 + 340 ))
+        [ "$body" -gt 0 ] && dd if=/run/m1973_pbar_fill of=/dev/fb0 bs=4 count="$body" seek="$base" conv=notrunc 2>/dev/null || true
+        [ "$tip_px" -gt 0 ] && dd if=/run/m1973_pbar_tip of=/dev/fb0 bs=4 count="$tip_px" seek=$(( base + body )) conv=notrunc 2>/dev/null || true
     done
-    rm -f "$tmp"
 }
 
-draw_progress 18
+build_pbar_assets
+draw_progress 12
 
 echo "=================================================="
 echo "  MEIZU 16s Pro (m1973) - MAINLINE LINUX BOOTED!"
@@ -87,7 +93,7 @@ for i in 1 2 3 4 5; do
     [ -e /dev/sda14 ] && [ -n "$(ls /sys/class/udc 2>/dev/null)" ] && break
     sleep 1
 done
-draw_progress 38
+draw_progress 26
 
 echo "CPUs   : $(grep -c '^processor' /proc/cpuinfo)"
 echo "Memory : $(grep -E 'MemTotal|MemAvailable' /proc/meminfo | tr '\n' ' ')"
@@ -178,7 +184,7 @@ autostart_desktop() {
     fi
 
     if [ "$MOUNTED" = "1" ] && [ -x /mnt/alpine/usr/local/bin/start_services.sh ]; then
-        draw_progress 82
+        draw_progress 56
         mkdir -p /mnt/alpine/dev /mnt/alpine/proc /mnt/alpine/sys /mnt/alpine/run /mnt/alpine/tmp /mnt/alpine/dev/pts /mnt/alpine/dev/shm
         mount --bind /dev /mnt/alpine/dev
         mount --bind /proc /mnt/alpine/proc
@@ -190,19 +196,20 @@ autostart_desktop() {
         if [ -e /sys/module/firmware_class/parameters/path ]; then
             echo -n /mnt/alpine/lib/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null || true
         fi
-        draw_progress 100
-        sleep 0.35
+        # Do NOT jump to 100% here: start_services.sh advances 64->72->80->88->95->100%
+        # in sync with real udev/dbus/touch/Xorg/XFCE4 startup stages.
         echo "[autostart] Launching XFCE4 desktop & hardware services..."
         chroot /mnt/alpine /usr/local/bin/start_services.sh >/tmp/autostart.log 2>&1 &
         AUTOSTARTED=1
     else
         draw_progress 100
+        rm -f /run/m1973_splash_active /run/m1973_pbar_fill /run/m1973_pbar_tip
         echo "[autostart] No rootfs found on m1973-linux or /dev/sda14 (cache)."
     fi
 }
 
 setup_usb_gadget || echo "USB gadget setup skipped."
-draw_progress 58
+draw_progress 42
 autostart_desktop || echo "Autostart skipped."
 
 # Keep pure OLED splash on-screen even in rescue mode? Show IP hint gently on tty0 only if no desktop started!
