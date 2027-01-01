@@ -16,6 +16,7 @@ Why single Gtk.DrawingArea + Cairo (zero Gtk.Button / zero Gtk.GestureDrag):
     never fires 550ms BTN_RIGHT or pinch-zoom inside the active keyboard
 """
 import atexit
+import fcntl
 import gzip
 import json
 import math
@@ -405,11 +406,16 @@ class CanvasKeyboard:
         if (self.ctrl_on or self.alt_on) and len(text) == 1:
             self._send_key(text.lower())
             return
-        if any(c in text for c in (" ", "\t", "\"", "'", "\\")):
+        if any(ord(c) > 127 for c in text):
+            # Pure ASCII Unicode keysyms with 32ms spacing so X11/VTE never drops
+            # the 2nd+ CJK char when xdotool reuses its temporary keysym slot!
+            syms = " ".join(f"U{ord(c):04x}" for c in text)
+            self.xdo.send(f"key --clearmodifiers --delay 32 {syms}")
+        elif any(c in text for c in (" ", "\t", "\"", "'", "\\")):
             esc = text.replace("\\", "\\\\").replace("'", "'\\''")
-            self.xdo.send(f"type --clearmodifiers --delay 0 '{esc}'")
+            self.xdo.send(f"type --clearmodifiers --delay 8 '{esc}'")
         else:
-            self.xdo.send(f"type --clearmodifiers --delay 0 {text}")
+            self.xdo.send(f"type --clearmodifiers --delay 8 {text}")
 
     # ---- Layout Computation (fixed pixel geometry, never jumps!) ----
     def _rebuild_layout(self):
@@ -1032,6 +1038,15 @@ class CanvasKeyboard:
 
 
 def main():
+    # Single-instance flock guard so two keyboards can never stack on top of each other
+    lock_fd = open("/tmp/m1973_kbd.lock", "w")
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("[kbd] already running, skipping duplicate", flush=True)
+        return
+    lock_fd.write(str(os.getpid()))
+    lock_fd.flush()
     CanvasKeyboard()
     Gtk.main()
 
