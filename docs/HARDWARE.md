@@ -84,8 +84,8 @@ reserved-memory:
 
 | 子系统 | 硬件芯片 / 节点 | 固件位置 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| Wi-Fi | Qualcomm `WCN3990` (`18800000.wifi`) | `/dev/sde4` `wlanmdsp.mbn` + `bdwlan.*` | `#16` 已跑通 `rmtfs`+`tqftpserv`+`remoteproc0` 启动与 QMI 握手（`chip_id 0x30224`，46 个 QRTR 服务上线）；但 `wlan_process` 仍报 `WCSS_WLAN1_GDSCR.PWR_ON` 超时与 `CCPM: SRPLL lock failed`，且 `echo stop` 无法停止恢复循环（长期运行易诱发挂起）。另 Alpine `qrtr` 包未含 `qrtr-ns` |
-| 蓝牙 | Qualcomm `WCN3990` Cherokee (`uart13`, `hci0`) | `/lib/firmware/qca/crbtfw21/crnv21` | `#16` 已确认 `wcn3990-pmu` 与 `uart13` devlink 绑定成功（`gpio50` 由 `wcn3990-pmu` 接管），但仍报 `command 0xfc00 tx timeout (-110)` |
+| Wi-Fi | Qualcomm `WCN3998` (`18800000.wifi`, `chip_id 0x30224`) | `/dev/sde4` `wlanmdsp.mbn` + `bdwlan.*` | `#16` 无 `msm` 干扰下已跑通 `rmtfs`+`tqftpserv`+`remoteproc0` 与 QMI 握手（`chip_id 0x30224`、`fw_version 0x30050ad0`、46 个 QRTR 服务上线，`wcn3990-pmu` 5 路供电均 `use=1`，`tqftpserv` 未收到 `wlanmdsp`/`bdwlan` 请求，`board-2.bin` 含 `30224` 变体 `Xiaomi_raphael`/`Qualcomm_sm8150hdk`）；但 3.3s 后 `wlan_process` 报 `WCSS_WLAN1_GDSCR.PWR_ON` 超时，重试报 `CCPM: SRPLL lock failed`，且恢复循环易诱发 `rpmh_write_batch` / `RCU stall`。当前默认 `ENABLE_MODEM=0` |
+| 蓝牙 | Qualcomm `WCN3998` Cherokee (`uart13`, `hci0`, `SOC 0x40010224`) | `/dev/sde5` `crbtfw21.tlv` / `crnv21.bin`（回退 Alpine `linux-firmware-qca` `.zst`） | **已实机验证可用（蓝牙 5.0 `Version: 0x09`）✅**：`qcom,wcn3990-bt` 对 `0x40010224` 按 `rom_ver=0x01` 请求 `qca/crbtfw01.tlv` + `crnv01.bin`（已由 `extract_firmware.sh` 自动映射）；冷启动 `t=12s` 后解绑重绑 `serial0-0` 完成 `QCA setup on UART is completed`，通过 `bluetoothctl menu mgmt` 写入由 `androidboot.serialno` SHA-256 派生的唯一 LAA MAC 即可上线并实时扫描附近 BT/BLE 设备（16 广播实例、1M/2M PHY） |
 | GPU | Adreno 640 | `/dev/sda20` `a640_gmu.bin`, `a640_zap.*` | `msm.ko` 已编入，待与显示子系统联调 |
 | 视频编解码 | Qualcomm Venus | `/dev/sde4` `venus.mdt/b*` | `venus-core/dec/enc.ko` + `videocc-sm8150.ko` 已编入，待 DTS 启用验证 |
 | 音频 | 双 **Cirrus `CS35L41`**（`spi8`）+ `AQT1000` + `WSA881x` + `ADSP` | `/dev/sda20` `cs35l41-*.wmfw/.bin` + `/dev/sde4` `adsp.*` | 未适配（无 ALSA 声卡节点） |

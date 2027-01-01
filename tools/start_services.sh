@@ -46,6 +46,11 @@ udevadm trigger --subsystem-match=block >/dev/null 2>&1 || true
 udevadm settle --timeout=5 >/dev/null 2>&1 || true
 splash_progress 64
 
+# Ensure kernel request_firmware() resolves into our Alpine rootfs (host initramfs has no /lib/firmware)
+if [ -w /sys/module/firmware_class/parameters/path ] && grep -q ' /mnt/alpine ' /proc/mounts 2>/dev/null; then
+    printf '%s' /mnt/alpine/lib/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null || true
+fi
+
 echo "[svc] starting system dbus..."
 [ -S /run/dbus/system_bus_socket ] || dbus-daemon --system --fork 2>/dev/null || true
 sleep 0.4
@@ -57,6 +62,62 @@ pgrep -x sshd >/dev/null 2>&1 || /usr/sbin/sshd 2>/dev/null || true
 echo "[svc] extracting stock firmware (ro)..."
 [ -x /usr/local/bin/extract_firmware.sh ] && /usr/local/bin/extract_firmware.sh / --no-start-rproc >/tmp/fw.log 2>&1 || true
 splash_progress 72
+
+# Load native msm_drm + sofef00m-m1973 panel BEFORE starting Xorg (instant xrandr rotation + hw backlight/blank!)
+configure_display_driver() {
+    mkdir -p /etc/X11/xorg.conf.d
+    DRM_CARD=""
+    if [ "${ENABLE_MSM_DRM:-1}" != "0" ] && [ -f "/lib/modules/$(uname -r)/kernel/drivers/gpu/drm/msm/msm.ko" ]; then
+        rm -f /run/m1973_splash_active /run/m1973_pbar_fill /run/m1973_pbar_tip
+        for m in panel-samsung-sofef00 dispcc-sm8250 qcom-refgen-regulator msm; do
+            modprobe "$m" >/tmp/msm_load.log 2>&1 || echo "[svc] modprobe $m failed" >>/tmp/msm_load.log
+        done
+        for _ in $(seq 1 25); do
+            for conn in /sys/class/drm/card*-DSI-1; do
+                if [ -e "$conn" ]; then
+                    cbase=$(basename "$conn")
+                    DRM_CARD="${cbase%%-DSI-1}"
+                    break
+                fi
+            done
+            [ -n "$DRM_CARD" ] && break
+            sleep 0.2
+        done
+    fi
+    if [ -n "$DRM_CARD" ] && [ -c "/dev/dri/$DRM_CARD" ]; then
+        rm -f /etc/X11/xorg.conf.d/10-fbdev.conf
+        cat > /etc/X11/xorg.conf.d/10-modesetting.conf <<XMOD
+Section "Device"
+    Identifier "MSM"
+    Driver "modesetting"
+    Option "kmsdev" "/dev/dri/${DRM_CARD}"
+    Option "AccelMethod" "none"
+    Option "ShadowFB" "true"
+EndSection
+Section "Screen"
+    Identifier "Screen0"
+    Device "MSM"
+EndSection
+XMOD
+        echo "[svc] display: native modesetting on /dev/dri/${DRM_CARD} (DSI-1)"
+    else
+        rm -f /etc/X11/xorg.conf.d/10-modesetting.conf
+        cat > /etc/X11/xorg.conf.d/10-fbdev.conf <<XFB
+Section "Device"
+    Identifier "FBDev"
+    Driver "fbdev"
+    Option "fbdev" "/dev/fb0"
+    Option "ShadowFB" "true"
+EndSection
+Section "Screen"
+    Identifier "Screen0"
+    Device "FBDev"
+EndSection
+XFB
+        echo "[svc] display: safe fbdev fallback (/dev/fb0)"
+    fi
+}
+configure_display_driver
 
 # Qualcomm MPSS/WCN3990 helper daemons MUST run before starting remoteproc_mpss (modem)
 if [ "${ENABLE_MODEM:-0}" = "1" ]; then
@@ -98,6 +159,41 @@ if [ -n "$BT_BIN" ]; then
     pgrep -x bluetoothd >/dev/null 2>&1 || "$BT_BIN" >/tmp/bt.log 2>&1 &
 fi
 
+# Background WCN3998 Bluetooth 5.0 post-boot wakeup + unique LAA public-address provisioning
+(
+    exec >/tmp/bt_init.log 2>&1
+    if [ "${ENABLE_BT:-1}" = "1" ] && [ -d /sys/bus/serial/drivers/hci_uart_qca ] && [ -e /sys/bus/serial/devices/serial0-0 ]; then
+        if [ -w /sys/module/firmware_class/parameters/path ] && grep -q ' /mnt/alpine ' /proc/mounts 2>/dev/null; then
+            printf '%s' /mnt/alpine/lib/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null || true
+        fi
+        # Wait for early-boot hci_qca 0xfc00 retries to finish (~9.2s) before rebinding serial0-0
+        up_s=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 15)
+        [ "$up_s" -lt 12 ] && sleep $(( 12 - up_s ))
+        # Ensure bluetoothd is listening on D-Bus
+        for _ in $(seq 1 10); do
+            pgrep -x bluetoothd >/dev/null 2>&1 && break
+            sleep 0.3
+        done
+        echo "[bt-init] rebinding serial0-0 (uptime=$(cut -d' ' -f1 /proc/uptime)s)..."
+        printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/unbind 2>/dev/null || true
+        sleep 0.5
+        printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/bind 2>/dev/null || true
+        sleep 2.4
+        if command -v bluetoothctl >/dev/null 2>&1; then
+            if bluetoothctl -- mgmt.extinfo 2>/dev/null | grep -q 'Unconfigured controller'; then
+                SER=$(tr ' ' '\n' < /proc/cmdline 2>/dev/null | grep '^androidboot.serialno=' | head -n1 | cut -d= -f2)
+                [ -z "$SER" ] && SER="$(cat /etc/machine-id 2>/dev/null || echo meizu-m1973)"
+                MAC=$(python3 -c 'import hashlib,sys; h=hashlib.sha256(sys.argv[1].encode()).digest(); print(":".join(f"{b:02X}" for b in [(h[0]&0xFC)|0x02,h[1],h[2],h[3],h[4],h[5]]))' "$SER")
+                echo "[bt-init] configuring public-addr $MAC"
+                printf 'menu mgmt\nselect 0\npublic-addr %s\nquit\n' "$MAC" | bluetoothctl >/dev/null 2>&1 || true
+                sleep 0.8
+            fi
+            bluetoothctl power on >/dev/null 2>&1 || true
+            echo "[bt-init] list: $(bluetoothctl list 2>/dev/null | tr '\n' ' ')"
+        fi
+    fi
+) &
+
 # Initialize persisted screen rotation before starting touch & GUI
 if [ -s /root/.config/m1973_rotation ]; then
     cp -f /root/.config/m1973_rotation /run/m1973_rotation
@@ -131,6 +227,12 @@ fi
 
 # Apply OLED theme, rounded-corner safe areas, Meizu slogan wallpaper & applets
 /usr/local/bin/rice_desktop.sh >/tmp/rice.log 2>&1 || true
+
+# Re-apply persisted non-portrait rotation cleanly when native modesetting/xrandr is live
+SAVED_ROT=$(cat /root/.config/m1973_rotation 2>/dev/null || echo normal)
+if [ "$SAVED_ROT" != "normal" ] && [ -x /usr/local/bin/m1973-rotate ]; then
+    /usr/local/bin/m1973-rotate "$SAVED_ROT" >/tmp/rot_init.log 2>&1 || true
+fi
 
 # Start hardware button daemon (Power menu / OLED blackout / Volume HUD / OSK chord)
 pkill -f '/usr/local/bin/hw_buttons.py' 2>/dev/null || true

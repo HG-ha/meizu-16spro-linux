@@ -47,9 +47,15 @@ def probe_hardware():
     has_drm_msm = any("ae01000" in os.path.realpath(p) for p in glob.glob("/sys/class/drm/card*"))
     has_wlan = bool(glob.glob("/sys/class/net/wl*"))
     has_bt = False
+    bt_txt = "未就绪 (WCN3998 UART13)"
     try:
         out = subprocess.check_output(["bluetoothctl", "list"], text=True, stderr=subprocess.DEVNULL)
-        has_bt = "Controller " in out
+        for ln in out.splitlines():
+            if ln.startswith("Controller "):
+                has_bt = True
+                parts = ln.split()
+                bt_txt = f"已就绪 · WCN3998 BT 5.0 ({parts[1]})" if len(parts) >= 2 else "已就绪 · WCN3998 BT 5.0"
+                break
     except Exception:
         pass
     has_snd = os.path.exists("/proc/asound/card0")
@@ -63,8 +69,8 @@ def probe_hardware():
         ("显示引擎", "msm_drm (DPU + SOFEF00M)" if has_drm_msm else "simpledrm（模块待加载）", "ok" if has_drm_msm else "warn"),
         ("硬件背光 / 息屏", "已就绪 (/sys/class/backlight)" if has_bl else "纯黑息屏回退（需 msm_drm）", "ok" if has_bl else "warn"),
         ("十指触控", "Goodix GT9886 + 边缘手势", "ok"),
-        ("Wi-Fi", "wlan 已上线 (WCN3990)" if has_wlan else "未就绪 (WCN3990 / ath10k_snoc)", "ok" if has_wlan else "no"),
-        ("蓝牙", "BlueZ 控制器已就绪" if has_bt else "未就绪 (WCN3990 UART13)", "ok" if has_bt else "no"),
+        ("Wi-Fi", "wlan 已上线 (WCN3998)" if has_wlan else "未就绪 (WCN3998 / ath10k_snoc)", "ok" if has_wlan else "no"),
+        ("蓝牙", bt_txt, "ok" if has_bt else "no"),
         ("电池电量", "标准 Fuel Gauge" if has_ps else ("PM8150B ADC 电压估算" if has_vbat else "不可用"), "ok" if has_ps else ("warn" if has_vbat else "no")),
         ("音频功放", "ALSA 声卡已上线" if has_snd else "未适配 (CS35L41 / AQT1000 / ADSP)", "ok" if has_snd else "no"),
         ("自动旋转传感器", "检测到 IIO 加速度计" if has_accel else "未接入 SLPI（支持手动旋转）", "ok" if has_accel else "no"),

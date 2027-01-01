@@ -1099,7 +1099,7 @@ fi
 xfconf-query -c xfce4-desktop -p /desktop-icons/style -n -t int -s 0
 xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -n -t bool -s true
 xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-number -n -t int -s 0
-for mon in monitor0 monitorNone-1 monitorNone monitordefault monitorFBDev; do
+for mon in monitor0 monitorDSI-1 monitorNone-1 monitorNone monitordefault monitorFBDev; do
     xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${mon}/workspace0/last-image" -n -t string -s "$WALLPAPER_PATH"
     xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${mon}/workspace0/image-style" -n -t int -s 5
     xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${mon}/workspace0/color-style" -n -t int -s 0

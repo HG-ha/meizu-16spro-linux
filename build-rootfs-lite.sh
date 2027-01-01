@@ -33,7 +33,7 @@ docker run --rm --platform linux/arm64 \
     apk update
     apk add --no-cache \
       openrc alpine-base eudev dbus squashfs-tools kmod \
-      xorg-server xf86-video-fbdev xf86-input-libinput xinit xrandr xinput xdpyinfo \
+      xorg-server xf86-video-fbdev xf86-input-libinput xinit xrandr xinput xdpyinfo xset \
       xfce4 xfce4-terminal \
       onboard xdotool py3-gobject3 \
       networkmanager networkmanager-cli networkmanager-wifi networkmanager-tui network-manager-applet networkmanager-lang \

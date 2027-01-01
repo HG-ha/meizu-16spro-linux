@@ -231,9 +231,9 @@ class WifiApp:
             self._updating_sw = False
             self.l_sub.set_text("USB 调试网络 172.16.42.1 在线 · 未检测到 wlan 接口")
             self.show_message(
-                "Wi-Fi 硬件驱动适配中（WCN3990）",
-                "当前内核尚未注册 wlan 无线网卡接口（依赖 remoteproc_mpss + ath10k_snoc 固件就绪）。\n"
-                "驱动加载后点击「重新扫描」即可自动发现周边热点并单点连接。",
+                "Wi-Fi 硬件驱动适配中（WCN3998）",
+                "当前内核尚未注册 wlan 无线网卡接口（依赖 remoteproc_mpss + ath10k_snoc 固件就绪，当前调试到 WCSS_WLAN1_GDSCR.PWR_ON）。\n"
+                "驱动就绪后点击「重新扫描」即可自动发现周边热点并单点连接。",
             )
             return
 

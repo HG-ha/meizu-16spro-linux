@@ -432,7 +432,8 @@ def run_ui():
         min-width: 34px;
         min-height: 34px;
         border-radius: 17px;
-        background-color: #FFFFFF;
+        background-image: none;
+        background-color: #ECEBE6;
         border: 1px solid #3A3A44;
     }
     label.bl-cap {
@@ -707,7 +708,15 @@ def run_ui():
                 return
             if state.get("hw_sleep"):
                 bl = find_backlight()
-                subprocess.call(["xset", "dpms", "force", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    subprocess.call(["xset", "dpms", "force", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError:
+                    pass
+                try:
+                    with open("/sys/class/graphics/fb0/blank", "w") as f:
+                        f.write("0")
+                except OSError:
+                    pass
                 if bl is not None:
                     restore_val = state.get("saved_bl")
                     if restore_val is None or restore_val < max(64, bl[2] // 10):
@@ -767,8 +776,16 @@ def run_ui():
             state["saved_bl"] = bl[1] if bl[1] > 0 else max(128, bl[2] // 2)
             state["hw_sleep"] = True
             set_backlight_hw(bl, brightness=0, bl_power=4)
-            subprocess.Popen(["xset", "dpms", "force", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            print("[hw-btn] TRUE hardware screen-off (bl_power=4 + DPMS off; system active)", flush=True)
+            try:
+                with open("/sys/class/graphics/fb0/blank", "w") as f:
+                    f.write("4")
+            except OSError:
+                pass
+            try:
+                subprocess.Popen(["xset", "dpms", "force", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
+            print("[hw-btn] TRUE hardware screen-off (bl_power=4 + fb0/blank=4; system active)", flush=True)
         else:
             state["hw_sleep"] = False
             print("[hw-btn] OLED #000000 blackout fallback (no /sys/class/backlight yet)", flush=True)
