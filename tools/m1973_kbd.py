@@ -34,6 +34,7 @@ from gi.repository import Gdk, GLib, Gtk
 DICT_PATH = "/usr/local/share/m1973_pinyin.json.gz"
 if not os.path.exists(DICT_PATH):
     DICT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "m1973_pinyin.json.gz")
+KBD_RECT_FILE = "/tmp/m1973_kbd_rect"
 
 
 class PinyinEngine:
@@ -142,11 +143,50 @@ class PinyinEngine:
         return res[:limit]
 
 
-def xdo_async(args):
-    try:
-        subprocess.Popen(["xdotool"] + args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        pass
+class XdoPipe:
+    """Single persistent `xdotool -` stdin pipe: <3ms latency, zero fork/exec, zero zombies."""
+    def __init__(self):
+        self.proc = None
+
+    def _ensure(self):
+        if self.proc is None or self.proc.poll() is not None:
+            env = os.environ.copy()
+            env.setdefault("DISPLAY", ":0")
+            try:
+                self.proc = subprocess.Popen(
+                    ["xdotool", "-"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
+                    text=True,
+                    bufsize=1,
+                )
+            except OSError:
+                self.proc = None
+
+    def send(self, line):
+        self._ensure()
+        if self.proc and self.proc.stdin:
+            try:
+                self.proc.stdin.write(line + "\n")
+                self.proc.stdin.flush()
+            except BrokenPipeError:
+                self.proc = None
+                self._ensure()
+                if self.proc and self.proc.stdin:
+                    try:
+                        self.proc.stdin.write(line + "\n")
+                        self.proc.stdin.flush()
+                    except OSError:
+                        pass
+
+
+_XDO = XdoPipe()
+
+
+def xdo_send(cmd_line):
+    _XDO.send(cmd_line)
 
 
 class TouchKeyboard:
@@ -186,10 +226,11 @@ class TouchKeyboard:
         self.win.set_skip_pager_hint(True)
         self.win.get_style_context().add_class("kbd-root")
 
-        # Key-preview floating bubble
+        # Key-preview floating bubble (click-through so dragging up never hits it!)
         self.preview = Gtk.Window(type=Gtk.WindowType.POPUP)
         self.preview.get_style_context().add_class("key-preview")
         self.preview.set_accept_focus(False)
+        self.preview.set_sensitive(False)
         self.preview.set_decorated(False)
         self.preview_lbl = Gtk.Label(label="")
         self.preview_lbl.get_style_context().add_class("preview-lbl")
@@ -509,6 +550,19 @@ class TouchKeyboard:
         self.win.set_size_request(kw, kh)
         self.win.move(kx, ky)
         self.win.resize(kw, kh)
+        self._geom = (kx, ky, kx + kw, ky + kh)
+        self._write_rect_file(self.visible)
+
+    def _write_rect_file(self, active):
+        try:
+            if active and hasattr(self, "_geom"):
+                with open(KBD_RECT_FILE, "w") as f:
+                    f.write("%d %d %d %d\n" % self._geom)
+            else:
+                if os.path.exists(KBD_RECT_FILE):
+                    os.unlink(KBD_RECT_FILE)
+        except OSError:
+            pass
 
     def _on_toggle_sig(self, *_):
         if self.visible:
@@ -522,6 +576,7 @@ class TouchKeyboard:
         if manual and self.last_focus_obj is not None:
             self.manual_hidden_for_obj = self.last_focus_obj
         self.visible = False
+        self._write_rect_file(False)
         self.buffer = ""
         self.cands = []
         self.expanded = False
@@ -537,6 +592,7 @@ class TouchKeyboard:
         self.keys_box.show()
         self.win.show_all()
         self.grid_scroll.hide()
+        self._write_rect_file(True)
 
     def _clear_box(self, box):
         for ch in list(box.get_children()):
@@ -548,6 +604,13 @@ class TouchKeyboard:
         try:
             self.preview_lbl.set_text(text)
             self.preview.show_all()
+            try:
+                import cairo
+                pw_win = self.preview.get_window()
+                if pw_win is not None:
+                    pw_win.input_shape_combine_region(cairo.Region(), 0, 0)
+            except Exception:
+                pass
             origin = widget.get_window().get_origin()
             alloc = widget.get_allocation()
             pw, ph = self.preview.get_size()
@@ -572,7 +635,7 @@ class TouchKeyboard:
         if self.alt_on:
             mods.append("alt")
         combo = "+".join(mods + [keysym]) if mods else keysym
-        xdo_async(["key", "--clearmodifiers", combo])
+        xdo_send(f"key --clearmodifiers {combo}")
         if mods:
             self.ctrl_on = False
             self.alt_on = False
@@ -585,7 +648,12 @@ class TouchKeyboard:
             if len(text) == 1:
                 self._send_key(text.lower())
                 return
-        xdo_async(["type", "--clearmodifiers", "--delay", "0", text])
+        # Quote safely for `xdotool -` stdin parser
+        if any(c in text for c in (" ", "\t", "\"", "'", "\\")):
+            esc = text.replace("\\", "\\\\").replace("'", "'\\''")
+            xdo_send(f"type --clearmodifiers --delay 0 '{esc}'")
+        else:
+            xdo_send(f"type --clearmodifiers --delay 0 {text}")
 
     def _commit_cand(self, text, consume_len):
         self._send_text(text)
@@ -717,16 +785,23 @@ class TouchKeyboard:
     def _on_drag_update(self, widget, _ox, oy, ch, sub_hint):
         if not sub_hint or self.longpress_fired:
             return
-        if oy <= -24.0 and not self.swipe_active:
+        if oy <= -32.0 and not self.swipe_active:
             self.swipe_active = True
             if self.longpress_id is not None:
                 GLib.source_remove(self.longpress_id)
                 self.longpress_id = None
             self._show_preview(widget, sub_hint)
-        elif oy > -16.0 and self.swipe_active:
+        elif oy > -18.0 and self.swipe_active:
             self.swipe_active = False
             out_ch = ch.upper() if (self.shifted or self.caps_lock) and not self.zh_mode else ch
             self._show_preview(widget, out_ch)
+
+    def _on_drag_cancel(self, *_):
+        if self.longpress_id is not None:
+            GLib.source_remove(self.longpress_id)
+            self.longpress_id = None
+        self.longpress_fired = False
+        self.swipe_active = False
 
     def _emit_sub_hint(self, sub_hint):
         if self.buffer:
@@ -738,7 +813,7 @@ class TouchKeyboard:
         if self.longpress_id is not None:
             GLib.source_remove(self.longpress_id)
             self.longpress_id = None
-        was_swipe = self.swipe_active or (sub_hint is not None and oy <= -24.0)
+        was_swipe = self.swipe_active or (sub_hint is not None and oy <= -32.0)
         self.swipe_active = False
         if self.longpress_fired:
             self.longpress_fired = False
@@ -860,6 +935,7 @@ class TouchKeyboard:
         gest.connect("drag-begin", lambda _g, _x, _y, w=btn, c=ch, d=sub_hint: self._on_drag_begin(w, c, d))
         gest.connect("drag-update", lambda _g, ox, oy, w=btn, c=ch, d=sub_hint: self._on_drag_update(w, ox, oy, c, d))
         gest.connect("drag-end", lambda _g, ox, oy, w=btn, c=ch, d=sub_hint: self._on_drag_end(w, ox, oy, c, d))
+        gest.connect("cancel", self._on_drag_cancel)
         # Keep Python reference alive for lifetime of button
         btn._swipe_gest = gest
         return btn

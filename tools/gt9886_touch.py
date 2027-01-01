@@ -68,13 +68,14 @@ MAX_SLOTS = 10
 BYTES_PER_POINT = 8
 
 # Gesture tuning (403 PPI ~ 16 px/mm)
-TAP_DEADZONE_PX = 20.0
-LONG_PRESS_DEADZONE_PX = 26.0
+TAP_DEADZONE_PX = 8.0
+LONG_PRESS_DEADZONE_PX = 22.0
 LONG_PRESS_SEC = 0.55
 TWO_TAP_MAX_SEC = 0.28
 TWO_TAP_MAX_MOVE_PX = 34.0
-SCROLL_STEP_PX = 30.0
-PINCH_STEP_PX = 48.0
+SCROLL_STEP_PX = 28.0
+PINCH_STEP_PX = 72.0
+KBD_RECT_FILE = "/tmp/m1973_kbd_rect"
 
 TOUCH_ADDR = 0x5d
 REG_DOZE_CTRL = 0x30f0
@@ -211,16 +212,50 @@ def emit_scroll(pfd, x, y, vsteps=0, hsteps=0):
     emit(pfd, EV_SYN, SYN_REPORT, 0)
 
 
+_XDO_PROC = None
+
+
 def emit_zoom(pfd, x, y, steps):
-    """Universal X11 zoom via XTest (xdotool Ctrl+plus / Ctrl+minus) — reliable across libinput subdevices."""
+    """Universal X11 zoom via persistent `xdotool -` pipe (zero zombies, instant)."""
+    global _XDO_PROC
     key = "ctrl+plus" if steps > 0 else "ctrl+minus"
-    env = {"DISPLAY": ":0", "HOME": "/root", "PATH": "/usr/local/bin:/usr/bin:/bin"}
     try:
-        subprocess.Popen(["xdotool", "key", "--clearmodifiers", key], env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if _XDO_PROC is None or _XDO_PROC.poll() is not None:
+            env = {"DISPLAY": ":0", "HOME": "/root", "PATH": "/usr/local/bin:/usr/bin:/bin"}
+            _XDO_PROC = subprocess.Popen(
+                ["xdotool", "-"], stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                env=env, text=True, bufsize=1,
+            )
+        _XDO_PROC.stdin.write(f"key --clearmodifiers {key}\n")
+        _XDO_PROC.stdin.flush()
         print(f"[touch] pinch zoom {key} ({x},{y})", flush=True)
     except OSError as e:
+        _XDO_PROC = None
         print(f"[touch] pinch zoom err: {e}", flush=True)
+
+
+_KBD_RECT_CACHE = (0.0, None)
+
+
+def point_in_kbd(x, y, now):
+    """Never hijack long-press or pinch inside the active virtual keyboard!"""
+    global _KBD_RECT_CACHE
+    ts, rect = _KBD_RECT_CACHE
+    if now - ts >= 0.20:
+        rect = None
+        try:
+            with open(KBD_RECT_FILE, "r") as f:
+                parts = f.read().split()
+            if len(parts) == 4:
+                rect = tuple(int(v) for v in parts)
+        except OSError:
+            rect = None
+        _KBD_RECT_CACHE = (now, rect)
+    if rect is None:
+        return False
+    x0, y0, x1, y1 = rect
+    return x0 <= x <= x1 and y0 <= y <= y1
 
 
 def release_all_touch(ufd, active_slots):
@@ -279,8 +314,8 @@ def main():
     last_touch_t = 0.0
 
     def poll_sleep(ts):
-        # 166 Hz while actively touching, relax to 60 Hz when idle to reduce I2C IRQ/CPU load
-        return 0.006 if (ts - last_touch_t) < 0.35 else 0.016
+        # 200 Hz while actively touching, 125 Hz when idle (snappy first-touch response!)
+        return 0.005 if (ts - last_touch_t) < 0.45 else 0.008
 
     try:
         while True:
@@ -293,6 +328,7 @@ def main():
                 and not long_press_fired
                 and not suppressed_until_all_up
                 and anchor_locked
+                and not point_in_kbd(anchor_x, anchor_y, now)
                 and (now - single_start_t) >= LONG_PRESS_SEC
             ):
                 long_press_fired = True
@@ -336,8 +372,10 @@ def main():
                     x = data[off + 1] | (data[off + 2] << 8)
                     y = data[off + 3] | (data[off + 4] << 8)
                     w = data[off + 5]
-                    if 0 <= x <= MAX_X and 0 <= y <= MAX_Y:
-                        cur[fid] = (x, y, max(1, min(255, w)))
+                    # Clamp edge touches instead of dropping out-of-range coordinates (e.g. x=1080/y=2232)
+                    x = max(0, min(MAX_X, x))
+                    y = max(0, min(MAX_Y, y))
+                    cur[fid] = (x, y, max(1, min(255, w)))
 
             n = len(cur)
 
@@ -357,7 +395,11 @@ def main():
                 two_scrolled = False
                 two_ever_more_than_two = False
                 release_all_touch(ufd, active_slots)
-            elif n == 2 and not suppressed_until_all_up:
+            elif n == 2 and not suppressed_until_all_up and not point_in_kbd(
+                (list(cur.values())[0][0] + list(cur.values())[1][0]) * 0.5,
+                (list(cur.values())[0][1] + list(cur.values())[1][1]) * 0.5,
+                now,
+            ):
                 pts = list(cur.values())
                 mid_x = (pts[0][0] + pts[1][0]) * 0.5
                 mid_y = (pts[0][1] + pts[1][1]) * 0.5
@@ -389,7 +431,7 @@ def main():
                     if not two_pinch_mode and total_dd >= PINCH_STEP_PX and total_dd >= dist0 * 0.7:
                         two_pinch_mode = True
                     if two_pinch_mode:
-                        if abs(ddist) >= PINCH_STEP_PX and (now - two_last_zoom_t) >= 0.08:
+                        if abs(ddist) >= PINCH_STEP_PX and (now - two_last_zoom_t) >= 0.16:
                             zsteps = 1 if ddist > 0 else -1
                             two_pinch_dist = cur_dist
                             two_last_zoom_t = now
