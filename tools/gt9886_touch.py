@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Goodix GT9886 (Normandy) 10-finger Multi-Touch Protocol B daemon
+Goodix GT9886 (Normandy) 10-finger Multi-Touch Protocol B + Gesture daemon
 I2C_RDWR -> /dev/uinput for Meizu 16s Pro (m1973) on Mainline Linux 7.4.
 
 Hardware verified on live m1973:
@@ -12,9 +12,16 @@ Hardware verified on live m1973:
   Event : 0x4100 -> [0]=event_status (0x80=ready), [1]=touch_num (low 4 bits),
                     then 8 bytes/point at +2: [0]=id, [1..2]=x LE16, [3..4]=y LE16, [5]=w
   Clear : write 0x00 -> 0x4100
+
+Touch UX enhancements for 403 PPI (1080x2232) X11/XFCE4:
+  1. Tap deadzone stabilization (20px) so human fingers never jitter off buttons/double-taps.
+  2. Long-press (550ms within 24px) -> lifts touch & fires BTN_RIGHT context menu via virtual pointer.
+  3. Two-finger quick tap (<280ms) -> fires BTN_RIGHT context menu at midpoint.
+  4. Two-finger vertical/horizontal drag -> emits natural REL_WHEEL / REL_HWHEEL scroll events.
 """
 import ctypes
 import fcntl
+import math
 import os
 import struct
 import sys
@@ -25,6 +32,7 @@ I2C_M_RD = 0x0001
 
 UI_SET_EVBIT = 0x40045564
 UI_SET_KEYBIT = 0x40045565
+UI_SET_RELBIT = 0x40045566
 UI_SET_ABSBIT = 0x40045567
 UI_SET_PROPBIT = 0x4004556e
 INPUT_PROP_DIRECT = 0x01
@@ -33,9 +41,16 @@ UI_DEV_DESTROY = 0x5502
 
 EV_SYN = 0x00
 EV_KEY = 0x01
+EV_REL = 0x02
 EV_ABS = 0x03
 SYN_REPORT = 0x00
+
+BTN_LEFT = 0x110
+BTN_RIGHT = 0x111
 BTN_TOUCH = 0x14a
+
+REL_HWHEEL = 0x06
+REL_WHEEL = 0x08
 
 ABS_X = 0x00
 ABS_Y = 0x01
@@ -49,6 +64,14 @@ MAX_X = 1079
 MAX_Y = 2231
 MAX_SLOTS = 10
 BYTES_PER_POINT = 8
+
+# Gesture tuning (403 PPI ~ 16 px/mm)
+TAP_DEADZONE_PX = 20.0
+LONG_PRESS_DEADZONE_PX = 26.0
+LONG_PRESS_SEC = 0.55
+TWO_TAP_MAX_SEC = 0.28
+TWO_TAP_MAX_MOVE_PX = 34.0
+SCROLL_STEP_PX = 30.0
 
 TOUCH_ADDR = 0x5d
 REG_DOZE_CTRL = 0x30f0
@@ -104,7 +127,7 @@ def disable_doze(fd):
     return False
 
 
-def create_uinput():
+def create_touch_uinput():
     ufd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
     for ev in (EV_SYN, EV_KEY, EV_ABS):
         fcntl.ioctl(ufd, UI_SET_EVBIT, ev)
@@ -124,7 +147,7 @@ def create_uinput():
     absmax[ABS_MT_TOUCH_MAJOR] = 255
 
     name = b"meizu-m1973-gt9886-mt".ljust(80, b"\x00")
-    uidev = name + struct.pack("<HHHHI", 0x18, 0x0416, 0x9886, 2, 0)
+    uidev = name + struct.pack("<HHHHI", 0x18, 0x0416, 0x9886, 3, 0)
     uidev += struct.pack("<64i", *absmax)
     uidev += struct.pack("<192i", *([0] * 192))
     os.write(ufd, uidev)
@@ -132,8 +155,67 @@ def create_uinput():
     return ufd
 
 
-def emit(ufd, ev_type, code, value):
-    os.write(ufd, struct.pack("<qqHHi", 0, 0, ev_type, code, int(value)))
+def create_pointer_uinput():
+    """Paired direct-absolute pointer for right-click (long-press / 2-finger tap) & scroll."""
+    pfd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    for ev in (EV_SYN, EV_KEY, EV_REL, EV_ABS):
+        fcntl.ioctl(pfd, UI_SET_EVBIT, ev)
+    fcntl.ioctl(pfd, UI_SET_KEYBIT, BTN_LEFT)
+    fcntl.ioctl(pfd, UI_SET_KEYBIT, BTN_RIGHT)
+    fcntl.ioctl(pfd, UI_SET_RELBIT, REL_WHEEL)
+    fcntl.ioctl(pfd, UI_SET_RELBIT, REL_HWHEEL)
+    fcntl.ioctl(pfd, UI_SET_ABSBIT, ABS_X)
+    fcntl.ioctl(pfd, UI_SET_ABSBIT, ABS_Y)
+    fcntl.ioctl(pfd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
+
+    absmax = [0] * 64
+    absmax[ABS_X] = MAX_X
+    absmax[ABS_Y] = MAX_Y
+
+    name = b"meizu-m1973-touch-gestures".ljust(80, b"\x00")
+    uidev = name + struct.pack("<HHHHI", 0x06, 0x0416, 0x9887, 1, 0)
+    uidev += struct.pack("<64i", *absmax)
+    uidev += struct.pack("<192i", *([0] * 192))
+    os.write(pfd, uidev)
+    fcntl.ioctl(pfd, UI_DEV_CREATE)
+    return pfd
+
+
+def emit(fd, ev_type, code, value):
+    os.write(fd, struct.pack("<qqHHi", 0, 0, ev_type, code, int(value)))
+
+
+def emit_right_click(pfd, x, y):
+    emit(pfd, EV_ABS, ABS_X, x)
+    emit(pfd, EV_ABS, ABS_Y, y)
+    emit(pfd, EV_SYN, SYN_REPORT, 0)
+    time.sleep(0.012)
+    emit(pfd, EV_KEY, BTN_RIGHT, 1)
+    emit(pfd, EV_SYN, SYN_REPORT, 0)
+    time.sleep(0.035)
+    emit(pfd, EV_KEY, BTN_RIGHT, 0)
+    emit(pfd, EV_SYN, SYN_REPORT, 0)
+
+
+def emit_scroll(pfd, x, y, vsteps=0, hsteps=0):
+    emit(pfd, EV_ABS, ABS_X, x)
+    emit(pfd, EV_ABS, ABS_Y, y)
+    if vsteps:
+        emit(pfd, EV_REL, REL_WHEEL, vsteps)
+    if hsteps:
+        emit(pfd, EV_REL, REL_HWHEEL, hsteps)
+    emit(pfd, EV_SYN, SYN_REPORT, 0)
+
+
+def release_all_touch(ufd, active_slots):
+    if not active_slots:
+        return
+    for fid in list(active_slots.keys()):
+        emit(ufd, EV_ABS, ABS_MT_SLOT, fid)
+        emit(ufd, EV_ABS, ABS_MT_TRACKING_ID, -1)
+        del active_slots[fid]
+    emit(ufd, EV_KEY, BTN_TOUCH, 0)
+    emit(ufd, EV_SYN, SYN_REPORT, 0)
 
 
 def main():
@@ -143,19 +225,58 @@ def main():
     ok = disable_doze(ifd)
     pid = i2c_read(ifd, REG_PID, 4)
     vid = i2c_read(ifd, REG_VID, 4)
-    print(f"GT9886-MT doze_off={ok} PID={pid!r} VID={vid.hex(' ')}", flush=True)
+    print(f"GT9886-MT+Gestures doze_off={ok} PID={pid!r} VID={vid.hex(' ')}", flush=True)
 
     try:
         i2c_write(ifd, REG_EVENT, b"\x00")
     except OSError:
         pass
 
-    ufd = create_uinput()
+    ufd = create_touch_uinput()
+    pfd = create_pointer_uinput()
     active_slots = {}   # slot_id -> tracking_id
     next_tid = 1
 
+    # Single-finger tap anchor & long-press state
+    single_active = False
+    single_start_t = 0.0
+    anchor_x = 0
+    anchor_y = 0
+    anchor_locked = False
+    long_press_fired = False
+    suppressed_until_all_up = False
+
+    # Two-finger gesture state
+    two_active = False
+    two_start_t = 0.0
+    two_start_mid = (0.0, 0.0)
+    two_last_mid = (0.0, 0.0)
+    two_max_move = 0.0
+    two_scrolled = False
+    two_scroll_acc_y = 0.0
+    two_scroll_acc_x = 0.0
+    two_ever_more_than_two = False
+
     try:
         while True:
+            now = time.monotonic()
+
+            # Check long-press timer even while controller sends no new movement packet
+            if (
+                single_active
+                and not two_active
+                and not long_press_fired
+                and not suppressed_until_all_up
+                and anchor_locked
+                and (now - single_start_t) >= LONG_PRESS_SEC
+            ):
+                long_press_fired = True
+                suppressed_until_all_up = True
+                if debug:
+                    print(f"GESTURE long-press right-click ({anchor_x},{anchor_y})", flush=True)
+                release_all_touch(ufd, active_slots)
+                emit_right_click(pfd, anchor_x, anchor_y)
+
             try:
                 hdr = i2c_read(ifd, REG_EVENT, 2)
             except OSError:
@@ -192,39 +313,117 @@ def main():
                     if 0 <= x <= MAX_X and 0 <= y <= MAX_Y:
                         cur[fid] = (x, y, max(1, min(255, w)))
 
-            # Release lifted fingers
-            for fid in list(active_slots.keys()):
-                if fid not in cur:
+            n = len(cur)
+
+            if n == 0:
+                # Two-finger quick tap -> right-click
+                if two_active and not two_scrolled and not two_ever_more_than_two:
+                    if (now - two_start_t) <= TWO_TAP_MAX_SEC and two_max_move <= TWO_TAP_MAX_MOVE_PX:
+                        mx, my = int(two_start_mid[0]), int(two_start_mid[1])
+                        if debug:
+                            print(f"GESTURE 2-finger tap right-click ({mx},{my})", flush=True)
+                        emit_right_click(pfd, mx, my)
+                single_active = False
+                anchor_locked = False
+                long_press_fired = False
+                suppressed_until_all_up = False
+                two_active = False
+                two_scrolled = False
+                two_ever_more_than_two = False
+                release_all_touch(ufd, active_slots)
+            elif n == 2 and not suppressed_until_all_up:
+                pts = list(cur.values())
+                mid_x = (pts[0][0] + pts[1][0]) * 0.5
+                mid_y = (pts[0][1] + pts[1][1]) * 0.5
+                if not two_active:
+                    two_active = True
+                    single_active = False
+                    two_start_t = now
+                    two_start_mid = (mid_x, mid_y)
+                    two_last_mid = (mid_x, mid_y)
+                    two_max_move = 0.0
+                    two_scrolled = False
+                    two_scroll_acc_y = 0.0
+                    two_scroll_acc_x = 0.0
+                    release_all_touch(ufd, active_slots)
+                else:
+                    dx = mid_x - two_last_mid[0]
+                    dy = mid_y - two_last_mid[1]
+                    two_last_mid = (mid_x, mid_y)
+                    dist0 = math.hypot(mid_x - two_start_mid[0], mid_y - two_start_mid[1])
+                    if dist0 > two_max_move:
+                        two_max_move = dist0
+                    two_scroll_acc_y += dy
+                    two_scroll_acc_x += dx
+                    vsteps = 0
+                    hsteps = 0
+                    if abs(two_scroll_acc_y) >= SCROLL_STEP_PX:
+                        # Natural scroll: drag fingers up -> scroll down (REL_WHEEL negative)
+                        vsteps = int(two_scroll_acc_y / SCROLL_STEP_PX)
+                        two_scroll_acc_y -= vsteps * SCROLL_STEP_PX
+                        two_scrolled = True
+                    if abs(two_scroll_acc_x) >= SCROLL_STEP_PX:
+                        hsteps = -int(two_scroll_acc_x / SCROLL_STEP_PX)
+                        two_scroll_acc_x += hsteps * SCROLL_STEP_PX
+                        two_scrolled = True
+                    if vsteps or hsteps:
+                        if debug:
+                            print(f"GESTURE 2-finger scroll v={vsteps} h={hsteps}", flush=True)
+                        emit_scroll(pfd, int(mid_x), int(mid_y), vsteps, hsteps)
+            elif suppressed_until_all_up or two_active:
+                if n > 2:
+                    two_ever_more_than_two = True
+                # Keep suppressed until user lifts all fingers
+            else:
+                if n > 2:
+                    two_ever_more_than_two = True
+                    single_active = False
+                elif n == 1:
+                    fid = next(iter(cur.keys()))
+                    rx, ry, rw = cur[fid]
+                    if not single_active:
+                        single_active = True
+                        single_start_t = now
+                        anchor_x, anchor_y = rx, ry
+                        anchor_locked = True
+                        long_press_fired = False
+                    else:
+                        dist = math.hypot(rx - anchor_x, ry - anchor_y)
+                        if anchor_locked and dist <= TAP_DEADZONE_PX:
+                            cur[fid] = (anchor_x, anchor_y, rw)
+                        elif dist > LONG_PRESS_DEADZONE_PX:
+                            anchor_locked = False
+                        else:
+                            # Between TAP_DEADZONE and LONG_PRESS_DEADZONE: keep tracking raw, cancel long-press
+                            anchor_locked = False
+
+                # Emit normal MT Protocol B events (1 finger or 3+ fingers)
+                for fid in list(active_slots.keys()):
+                    if fid not in cur:
+                        emit(ufd, EV_ABS, ABS_MT_SLOT, fid)
+                        emit(ufd, EV_ABS, ABS_MT_TRACKING_ID, -1)
+                        del active_slots[fid]
+
+                for fid, (x, y, w) in cur.items():
                     emit(ufd, EV_ABS, ABS_MT_SLOT, fid)
-                    emit(ufd, EV_ABS, ABS_MT_TRACKING_ID, -1)
-                    del active_slots[fid]
+                    if fid not in active_slots:
+                        active_slots[fid] = next_tid
+                        next_tid = (next_tid % 60000) + 1
+                        emit(ufd, EV_ABS, ABS_MT_TRACKING_ID, active_slots[fid])
+                    emit(ufd, EV_ABS, ABS_MT_POSITION_X, x)
+                    emit(ufd, EV_ABS, ABS_MT_POSITION_Y, y)
+                    emit(ufd, EV_ABS, ABS_MT_TOUCH_MAJOR, w)
 
-            # Update/press active fingers
-            for fid, (x, y, w) in cur.items():
-                emit(ufd, EV_ABS, ABS_MT_SLOT, fid)
-                if fid not in active_slots:
-                    active_slots[fid] = next_tid
-                    next_tid = (next_tid % 60000) + 1
-                    emit(ufd, EV_ABS, ABS_MT_TRACKING_ID, active_slots[fid])
-                emit(ufd, EV_ABS, ABS_MT_POSITION_X, x)
-                emit(ufd, EV_ABS, ABS_MT_POSITION_Y, y)
-                emit(ufd, EV_ABS, ABS_MT_TOUCH_MAJOR, w)
-
-            # Single-touch compatibility mirror (first active finger)
-            if cur:
                 first_fid = min(cur.keys())
                 fx, fy, _ = cur[first_fid]
                 emit(ufd, EV_ABS, ABS_X, fx)
                 emit(ufd, EV_ABS, ABS_Y, fy)
                 emit(ufd, EV_KEY, BTN_TOUCH, 1)
-            else:
-                emit(ufd, EV_KEY, BTN_TOUCH, 0)
+                emit(ufd, EV_SYN, SYN_REPORT, 0)
 
-            emit(ufd, EV_SYN, SYN_REPORT, 0)
-
-            if debug and (cur or active_slots):
-                pts = " ".join(f"id{k}:({v[0]},{v[1]})" for k, v in sorted(cur.items()))
-                print(f"MT cnt={len(cur)} {pts}", flush=True)
+                if debug:
+                    pts = " ".join(f"id{k}:({v[0]},{v[1]})" for k, v in sorted(cur.items()))
+                    print(f"MT cnt={len(cur)} {pts}", flush=True)
 
             try:
                 i2c_write(ifd, REG_EVENT, b"\x00")
@@ -232,8 +431,12 @@ def main():
                 pass
             time.sleep(0.006)
     finally:
-        fcntl.ioctl(ufd, UI_DEV_DESTROY)
-        os.close(ufd)
+        for fd in (ufd, pfd):
+            try:
+                fcntl.ioctl(fd, UI_DEV_DESTROY)
+            except OSError:
+                pass
+            os.close(fd)
         os.close(ifd)
 
 

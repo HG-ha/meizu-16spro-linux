@@ -7,7 +7,9 @@ Reads real Linux evdev events from:
   - gpio-keys     (KEY_VOLUMEUP = 115)
 
 Features:
-  - Power short press       : Toggle sleek 2x2 OLED Control Sheet with live telemetry
+  - Power short press       : Pure #000000 OLED blackout / wake (or close open menu)
+  - Power long press (>=.65s) / Dock red button (SIGUSR1)
+                            : Sleek 2x2 OLED Control Sheet with live telemetry
                               (触控键盘 / 纯黑息屏 / 重启手机 / 关机 + 关闭当前窗口)
   - Volume Up / Down        : Adjust tracked software volume (0-100%) + OLED toast HUD
                               (or wake from OLED blackout immediately)
@@ -142,7 +144,31 @@ def read_telemetry():
         except Exception:
             continue
 
+    batt_txt = None
+    vbat_uv = None
+    usb_uv = None
+    for vp in glob.glob("/sys/bus/iio/devices/iio:device*/in_voltage_vbat_sns_input"):
+        try:
+            with open(vp) as f:
+                vbat_uv = int(f.read().strip())
+            break
+        except Exception:
+            continue
+    for up in glob.glob("/sys/bus/iio/devices/iio:device*/in_voltage_usb_in_v_div_16_input"):
+        try:
+            with open(up) as f:
+                usb_uv = int(f.read().strip())
+            break
+        except Exception:
+            continue
+    if vbat_uv is not None and 2500000 <= vbat_uv <= 4600000:
+        v = vbat_uv / 1000000.0
+        tag = "⚡" if (usb_uv is not None and usb_uv >= 4000000) else "电池"
+        batt_txt = f"{tag} {v:.2f}V"
+
     items = [ram_txt, up_txt]
+    if batt_txt:
+        items.append(batt_txt)
     if temp_txt:
         items.append(f"温度 {temp_txt}")
     return items
@@ -157,150 +183,129 @@ def run_ui():
 
     css = b"""
     window.hud-pill {
-        background-color: #090D16;
-        border: 1px solid #2A3B55;
-        color: #F8FAFC;
+        background-color: #0E0E10;
+        border: 1px solid #26262A;
+        color: #ECEBE6;
     }
     window.hud-pill.composited {
-        background-color: rgba(9, 13, 22, 0.94);
-        border-radius: 22px;
+        background-color: rgba(14, 14, 16, 0.95);
+        border-radius: 20px;
     }
     window.power-sheet {
-        background-color: #0A0E17;
-        border: 1px solid #243044;
+        background-color: #0C0C0E;
+        border: 1px solid #26262A;
     }
     window.power-sheet.composited {
-        background-color: rgba(10, 14, 23, 0.96);
-        border-radius: 30px;
+        background-color: rgba(12, 12, 14, 0.97);
+        border-radius: 26px;
     }
     window.blackout {
         background-color: #000000;
     }
     label.hud-text {
-        color: #F1F5F9;
+        color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 15px;
-        font-weight: bold;
+        font-size: 14px;
+        font-weight: 600;
     }
     label.sheet-brand {
-        color: #F8FAFC;
+        color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
         font-size: 17px;
-        font-weight: bold;
+        font-weight: 600;
+        letter-spacing: 0.6px;
     }
     label.sheet-meta {
-        color: #7D8DA4;
+        color: #787772;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 11px;
+        font-size: 10px;
+        letter-spacing: 1.2px;
     }
     label.chip {
-        background-color: #111827;
-        border: 1px solid #1F2B3E;
-        border-radius: 12px;
-        color: #CBD5E1;
+        background-color: #151518;
+        border: 1px solid #232327;
+        border-radius: 10px;
+        color: #A6A5A0;
         font-family: "Noto Sans CJK SC", sans-serif;
         font-size: 11px;
-        padding: 4px 11px;
+        padding: 4px 10px;
     }
     label.tile-title {
-        color: #F1F5F9;
+        color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
         font-size: 13px;
-        font-weight: bold;
+        font-weight: 600;
     }
     label.tile-sub {
-        color: #8192A8;
+        color: #7A7974;
         font-family: "Noto Sans CJK SC", sans-serif;
         font-size: 10px;
     }
     button.tile {
-        background-color: #101724;
+        background-color: #141417;
         background-image: none;
-        border: 1px solid #1F2C40;
-        border-radius: 20px;
+        border: 1px solid #232327;
+        border-radius: 18px;
         padding: 20px 14px 18px 14px;
         box-shadow: none;
         text-shadow: none;
     }
-    button.tile-osk {
-        border-color: #1F4E4A;
-        background-color: #0C1E21;
+    button.tile:hover, button.tile:active {
+        background-color: #1F1F24;
+        border-color: #3A3A42;
     }
-    button.tile-osk:active, button.tile-osk:hover {
-        background-color: #113034;
-        border-color: #34D399;
-    }
-    button.tile-sleep {
-        border-color: #253A63;
-        background-color: #0E182B;
-    }
-    button.tile-sleep:active, button.tile-sleep:hover {
-        background-color: #162647;
-        border-color: #60A5FA;
-    }
-    button.tile-reboot {
-        border-color: #4E3B1B;
-        background-color: #1D170E;
-    }
-    button.tile-reboot:active, button.tile-reboot:hover {
-        background-color: #312512;
-        border-color: #FBBF24;
-    }
-    button.tile-power {
-        border-color: #5B232B;
-        background-color: #211014;
-    }
-    button.tile-power:active, button.tile-power:hover {
-        background-color: #38171E;
-        border-color: #F87171;
+    button.tile-power:hover, button.tile-power:active {
+        background-color: #211311;
+        border-color: #7D3226;
     }
     button.bar-btn {
-        background-color: #101724;
+        background-color: #141417;
         background-image: none;
-        border: 1px solid #1F2C40;
-        border-radius: 16px;
-        color: #E2E8F0;
+        border: 1px solid #232327;
+        border-radius: 14px;
+        color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
         font-size: 13px;
-        font-weight: bold;
+        font-weight: 600;
         padding: 13px 18px;
         box-shadow: none;
         text-shadow: none;
     }
     button.bar-btn:hover, button.bar-btn:active {
-        background-color: #192438;
-        border-color: #475569;
+        background-color: #1F1F24;
+        border-color: #3A3A42;
     }
     button.bar-cancel {
-        background-color: #070A11;
+        background-color: #09090B;
         background-image: none;
-        border: 1px solid #1B2536;
-        border-radius: 16px;
-        color: #94A3B8;
+        border: 1px solid #1D1D21;
+        border-radius: 14px;
+        color: #8C8B86;
         font-family: "Noto Sans CJK SC", sans-serif;
         font-size: 13px;
-        font-weight: bold;
+        font-weight: 600;
         padding: 12px 18px;
         box-shadow: none;
         text-shadow: none;
     }
     button.bar-cancel:hover, button.bar-cancel:active {
-        background-color: #121A2A;
-        color: #E2E8F0;
+        background-color: #161619;
+        color: #ECEBE6;
     }
     separator.sheet-sep {
-        background-color: #1B2536;
+        background-color: #202024;
         min-height: 1px;
     }
     progressbar trough {
-        min-height: 8px;
-        border-radius: 4px;
-        background-color: #1A2436;
+        min-height: 6px;
+        border-radius: 3px;
+        background-color: #202024;
     }
     progressbar progress {
-        min-height: 8px;
-        border-radius: 4px;
-        background-image: linear-gradient(90deg, #34D399, #38BDF8);
+        min-height: 6px;
+        border-radius: 3px;
+        background-image: none;
+        background-color: #ECEBE6;
     }
     """
     provider = Gtk.CssProvider()
@@ -329,8 +334,8 @@ def run_ui():
             cr.set_source_rgba(*bg_rgb, 0.95)
             cr.arc(cx, cy, 24.0, 0, 2 * math.pi)
             cr.fill()
-            cr.set_source_rgba(*color_rgb, 0.28)
-            cr.set_line_width(1.4)
+            cr.set_source_rgba(*color_rgb, 0.12)
+            cr.set_line_width(1.9)
             cr.arc(cx, cy, 24.0, 0, 2 * math.pi)
             cr.stroke()
 
@@ -562,25 +567,38 @@ def run_ui():
         grid.set_column_homogeneous(True)
         grid.set_row_homogeneous(True)
 
+        FG_INK = (0.925, 0.922, 0.902)   # #ECEBE6 warm off-white
+        BG_MED = (0.114, 0.114, 0.129)   # #1D1D21 matte graphite
+        FG_VERM = (0.784, 0.294, 0.192)  # #C84B31 Leica vermilion (power only)
+        BG_VERM = (0.145, 0.086, 0.078)  # #251614 dark vermilion medallion
+
         t_osk = make_tile(
-            "osk", (0.20, 0.83, 0.60), (0.06, 0.19, 0.18),
+            "osk", FG_INK, BG_MED,
             "触控键盘", "唤起 / 隐藏", "tile-osk",
             lambda *_: (close_menu(), toggle_osk()),
         )
         t_sleep = make_tile(
-            "sleep", (0.38, 0.65, 0.98), (0.08, 0.14, 0.27),
+            "sleep", FG_INK, BG_MED,
             "纯黑息屏", "点按或按键唤醒", "tile-sleep",
             enter_blackout,
         )
+        def do_reboot(*_):
+            close_menu()
+            subprocess.Popen(["sh", "-c", "sync; /sbin/reboot -f || /bin/busybox reboot -f || echo b > /proc/sysrq-trigger"])
+
+        def do_poweroff(*_):
+            close_menu()
+            subprocess.Popen(["sh", "-c", "sync; /sbin/poweroff -f || /bin/busybox poweroff -f || echo o > /proc/sysrq-trigger"])
+
         t_reboot = make_tile(
-            "reboot", (0.98, 0.75, 0.14), (0.20, 0.15, 0.06),
+            "reboot", FG_INK, BG_MED,
             "重启手机", "Reboot", "tile-reboot",
-            lambda *_: subprocess.Popen(["/sbin/reboot"]),
+            do_reboot,
         )
         t_power = make_tile(
-            "power", (0.97, 0.44, 0.44), (0.24, 0.09, 0.12),
+            "power", FG_VERM, BG_VERM,
             "关机", "Power Off", "tile-power",
-            lambda *_: subprocess.Popen(["/sbin/poweroff"]),
+            do_poweroff,
         )
         grid.attach(t_osk, 0, 0, 1, 1)
         grid.attach(t_sleep, 1, 0, 1, 1)

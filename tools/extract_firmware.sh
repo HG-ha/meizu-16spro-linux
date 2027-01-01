@@ -4,6 +4,8 @@
 set -e
 
 TARGET="${1:-/}"
+START_RPROC=1
+[ "${2:-}" = "--no-start-rproc" ] && START_RPROC=0
 MODEM_MNT=/tmp/m1973_modem_ro
 VENDOR_MNT=/tmp/m1973_vendor_ro
 mkdir -p "$MODEM_MNT" "$VENDOR_MNT" \
@@ -32,8 +34,8 @@ if [ -b /dev/sde4 ] && mount -o ro /dev/sde4 "$MODEM_MNT" 2>/dev/null; then
     # Copy MPSS modem firmware if present (needed by remoteproc_mpss / WCN3990 QMI)
     if [ -f "$IMG/modem.mdt" ]; then
         cp -f "$IMG/modem.mdt" "$IMG"/modem.b* "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
-        cp -f "$IMG/mba.mbn" "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
-        echo "[fw] copied modem.mdt/b* + mba.mbn"
+        [ -f "$IMG/mba.mbn" ] && cp -f "$IMG/mba.mbn" "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
+        echo "[fw] copied modem.mdt/b*"
     fi
 fi
 
@@ -52,14 +54,16 @@ if [ -d /sys/bus/platform/drivers/ath10k_snoc ] && [ -d /sys/bus/platform/device
         echo "18800000.wifi" > /sys/bus/platform/drivers/ath10k_snoc/bind 2>/dev/null || true
 fi
 
-# Start remoteproc_mpss if exposed and offline
-for rp in /sys/class/remoteproc/remoteproc*; do
-    [ -r "$rp/name" ] || continue
-    nm=$(cat "$rp/name" 2>/dev/null || true)
-    st=$(cat "$rp/state" 2>/dev/null || true)
-    echo "[fw] remoteproc $(basename "$rp"): name=$nm state=$st"
-    if [ "$st" = "offline" ] && echo "$nm" | grep -qiE "mpss|4080000"; then
-        echo start > "$rp/state" 2>/dev/null || echo "[fw] remoteproc start skipped (check dmesg)"
-    fi
-done
+# Start remoteproc_mpss (exposed as "modem" on SM8150) if requested and offline
+if [ "$START_RPROC" = "1" ]; then
+    for rp in /sys/class/remoteproc/remoteproc*; do
+        [ -r "$rp/name" ] || continue
+        nm=$(cat "$rp/name" 2>/dev/null || true)
+        st=$(cat "$rp/state" 2>/dev/null || true)
+        echo "[fw] remoteproc $(basename "$rp"): name=$nm state=$st"
+        if [ "$st" = "offline" ] && echo "$nm" | grep -qiE "modem|mpss|4080000"; then
+            echo start > "$rp/state" 2>/dev/null || echo "[fw] remoteproc start failed (check dmesg)"
+        fi
+    done
+fi
 echo "[fw] done"

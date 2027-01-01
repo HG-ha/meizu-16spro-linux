@@ -8,18 +8,30 @@ mkdir -p "$REPO_DIR/out"
 docker volume create m1973-linux-src >/dev/null
 docker volume create m1973-ccache >/dev/null
 
+BUILDER_IMG="ubuntu:24.04"
+SKIP_APT=0
+if docker image inspect m1973-builder:24.04 >/dev/null 2>&1; then
+  BUILDER_IMG="m1973-builder:24.04"
+  SKIP_APT=1
+fi
+
 docker run --rm --platform linux/arm64 \
+  -e SKIP_APT="$SKIP_APT" \
   -v "$REPO_DIR:/repo" \
   -v m1973-linux-src:/work \
   -v m1973-ccache:/ccache \
-  ubuntu:24.04 bash -euo pipefail -c '
+  "$BUILDER_IMG" bash -euo pipefail -c '
     export DEBIAN_FRONTEND=noninteractive
     export CCACHE_DIR=/ccache
-    echo "[1/5] Installing native ARM64 build tools..."
-    apt-get update -qq
-    apt-get install -y -qq --no-install-recommends \
-      gcc g++ bc bison flex libssl-dev libelf-dev libncurses-dev \
-      device-tree-compiler cpio gzip ccache python3 curl git xz-utils make kmod ca-certificates busybox-static >/dev/null
+    if [ "${SKIP_APT:-0}" != "1" ]; then
+      echo "[1/5] Installing native ARM64 build tools..."
+      apt-get update -qq
+      apt-get install -y -qq --no-install-recommends \
+        gcc g++ bc bison flex libssl-dev libelf-dev libncurses-dev \
+        device-tree-compiler cpio gzip ccache python3 curl git xz-utils make kmod ca-certificates busybox-static >/dev/null
+    else
+      echo "[1/5] Using cached toolchain image (skipping apt-get)..."
+    fi
 
     echo "[2/5] Fetching/updating upstream torvalds/linux v7.4..."
     if [ ! -d /work/linux-src/.git ]; then
@@ -51,11 +63,14 @@ docker run --rm --platform linux/arm64 \
     mkdir -p /tmp/initramfs-root/{bin,sbin,etc,proc,sys,dev,usr/bin,usr/sbin,tmp,run,root,mnt}
     cp /bin/busybox /tmp/initramfs-root/bin/busybox
     chmod +x /tmp/initramfs-root/bin/busybox
-    for applet in sh ash ls cat cp mv rm mkdir rmdir ln mount umount mknod chmod chown clear echo grep sed awk tr head tail uname ifconfig ip sleep setsid telnetd dmesg poweroff reboot sync; do
+    for applet in sh ash ls cat cp mv rm mkdir rmdir ln mount umount mknod chmod chown clear echo grep sed awk tr head tail uname ifconfig ip sleep setsid telnetd dmesg poweroff reboot sync chroot losetup blkid find pidof df dd printf gzip gunzip zcat; do
       ln -sf busybox "/tmp/initramfs-root/bin/${applet}"
     done
     cp /repo/initramfs/init /tmp/initramfs-root/init
     chmod +x /tmp/initramfs-root/init
+    if [ -f /repo/initramfs/splash.fb.gz ]; then
+      cp /repo/initramfs/splash.fb.gz /tmp/initramfs-root/splash.fb.gz
+    fi
     (cd /tmp/initramfs-root && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > /tmp/initramfs.cpio.gz)
 
     cat /work/linux-src/arch/arm64/boot/Image.gz \

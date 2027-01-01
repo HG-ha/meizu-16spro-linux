@@ -20,6 +20,7 @@ docker run --rm --platform linux/arm64 \
   -e OS_HOST="$OS_HOST" \
   -v "$REPO_DIR/rootfs:/out" \
   -v "$REPO_DIR/tools:/tools:ro" \
+  -v "$REPO_DIR/docs/assets:/assets:ro" \
   alpine:latest sh -euxc '
     apk update
     apk add --no-cache \
@@ -28,8 +29,8 @@ docker run --rm --platform linux/arm64 \
       xfce4 xfce4-terminal \
       onboard xdotool py3-gobject3 \
       chromium chromium-lang \
-      networkmanager networkmanager-wifi networkmanager-tui network-manager-applet networkmanager-lang \
-      wpa_supplicant wireless-regdb iw rmtfs tqftpserv \
+      networkmanager networkmanager-cli networkmanager-wifi networkmanager-tui network-manager-applet networkmanager-lang \
+      wpa_supplicant wireless-regdb iw qrtr rmtfs tqftpserv zstd \
       linux-firmware-ath10k linux-firmware-qca \
       bluez blueman blueman-lang \
       pipewire wireplumber pipewire-pulse pavucontrol pavucontrol-lang xfce4-pulseaudio-plugin \
@@ -172,6 +173,19 @@ XCONF
     cp /tools/start_services.sh /usr/local/bin/start_services.sh
     cp /tools/rice_desktop.sh /usr/local/bin/rice_desktop.sh
     chmod +x /usr/local/bin/gt9886_touch.py /usr/local/bin/toggle_osk.sh /usr/local/bin/hw_buttons.py /usr/local/bin/gen_wallpaper.py /usr/local/bin/extract_firmware.sh /usr/local/bin/start_services.sh /usr/local/bin/rice_desktop.sh
+
+    # Bake compressed Style 6 JPEG wallpapers (~335 KB total vs 3.1 MB PNG!)
+    mkdir -p /usr/share/backgrounds/meizu
+    if [ -f /assets/wallpaper-portrait.jpg ]; then
+      cp -f /assets/wallpaper-portrait.jpg /usr/share/backgrounds/meizu/wallpaper-portrait.jpg
+    elif [ -f /assets/wallpaper.png ]; then
+      cp -f /assets/wallpaper.png /usr/share/backgrounds/meizu/wallpaper-portrait.png
+    fi
+    if [ -f /assets/wallpaper-landscape.jpg ]; then
+      cp -f /assets/wallpaper-landscape.jpg /usr/share/backgrounds/meizu/wallpaper-landscape.jpg
+    elif [ -f /assets/wallpaper-landscape.png ]; then
+      cp -f /assets/wallpaper-landscape.png /usr/share/backgrounds/meizu/wallpaper-landscape.png
+    fi
 
     # Convenience settings shortcuts in Applications menu / App Finder
     cat >/usr/share/applications/m1973-wifi.desktop <<DESK
