@@ -6,8 +6,10 @@ export XDG_RUNTIME_DIR=/tmp/runtime-root
 export LANG="${LANG:-zh_CN.UTF-8}"
 export LC_ALL="${LC_ALL:-zh_CN.UTF-8}"
 export LANGUAGE="${LANGUAGE:-zh_CN:zh}"
+export MUSL_LOCPATH="${MUSL_LOCPATH:-/usr/share/i18n/locales/musl}"
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
+cd /root 2>/dev/null || true
 
 OS_AUTHOR="${OS_AUTHOR:-HG-ha}"
 OS_NAME="${OS_NAME:-Meizu 16s Pro Linux}"
@@ -44,7 +46,7 @@ cat >/root/.config/fastfetch/config.jsonc <<FFCFG
       "separator": "bright_black"
     },
     "key": {
-      "width": 10
+      "width": 6
     }
   },
   "modules": [
@@ -58,8 +60,8 @@ cat >/root/.config/fastfetch/config.jsonc <<FFCFG
     { "type": "uptime", "key": "运行" },
     { "type": "packages", "key": "软件" },
     { "type": "shell", "key": "终端" },
-    { "type": "custom", "key": "屏幕", "format": "1080×2232 AMOLED" },
-    { "type": "custom", "key": "触控", "format": "GT9886 十指多点 + 手势" },
+    { "type": "custom", "key": "屏幕", "format": "1080×2232 AMOLED (403 PPI)" },
+    { "type": "custom", "key": "触控", "format": "GT9886 十指多点 + 捏合缩放" },
     { "type": "cpu", "key": "芯片" },
     { "type": "memory", "key": "内存" },
     { "type": "locale", "key": "语言" },
@@ -67,6 +69,80 @@ cat >/root/.config/fastfetch/config.jsonc <<FFCFG
   ]
 }
 FFCFG
+
+# 1.5. Calm Flyme-minimal two-line prompt (clean breathing room, Meizu sky-slate accent, no Kali skull/brackets!)
+if [ -x /bin/bash ]; then
+    sed -i 's|^root:\([^:]*:[^:]*:[^:]*:[^:]*:[^:]*\):/bin/sh$|root:\1:/bin/bash|' /etc/passwd 2>/dev/null || true
+    SHELL_BIN="/bin/bash"
+else
+    SHELL_BIN="/bin/sh"
+fi
+
+cat >/root/.bashrc <<'BASHRC'
+# Meizu 16s Pro Linux · Flyme Minimal Prompt (clean, airy, zero clutter)
+export LANG="${LANG:-zh_CN.UTF-8}"
+export LC_ALL="${LC_ALL:-zh_CN.UTF-8}"
+export LANGUAGE="${LANGUAGE:-zh_CN:zh}"
+export MUSL_LOCPATH="${MUSL_LOCPATH:-/usr/share/i18n/locales/musl}"
+export TERM="${TERM:-xterm-256color}"
+
+# Useful colors & aliases
+alias ls='ls --color=auto'
+alias ll='ls -lh --color=auto'
+alias la='ls -lha --color=auto'
+alias grep='grep --color=auto'
+alias sysinfo='fastfetch'
+
+# History comfort
+HISTSIZE=2000
+HISTFILESIZE=4000
+HISTCONTROL=ignoredups:erasedups
+shopt -s histappend checkwinsize 2>/dev/null || true
+
+__m1973_prompt() {
+    local rc=$?
+    local c_mute='\[\e[38;5;244m\]'
+    local c_flyme='\[\e[38;5;74m\]'
+    local c_path='\[\e[1;38;5;254m\]'
+    local c_err='\[\e[1;38;5;167m\]'
+    local c_rst='\[\e[0m\]'
+    local arrow="${c_flyme}›${c_rst}"
+    local status_tag=''
+    if [ "$rc" -ne 0 ]; then
+        arrow="${c_err}›${c_rst}"
+        status_tag=" ${c_err}${rc}${c_rst}"
+    fi
+    PS1="${c_path}\w${c_rst}${status_tag} ${arrow} "
+}
+PROMPT_COMMAND=__m1973_prompt
+BASHRC
+
+# Keep POSIX /etc/profile.d fallback clean for non-bash login shells (e.g. BusyBox ash)
+mkdir -p /etc/profile.d
+cat >/etc/profile.d/m1973_prompt.sh <<'SHRC'
+if [ -n "${BASH_VERSION:-}" ]; then
+    [ -r /root/.bashrc ] && . /root/.bashrc
+else
+    PS1='\[\e[1;38;5;254m\]\w\[\e[0m\] \[\e[38;5;74m\]›\[\e[0m\] '
+fi
+SHRC
+
+# Friendly `bash` login default for new xfce4-terminal tabs/windows
+cat >/usr/local/bin/m1973-help <<'HLP'
+#!/bin/sh
+cat <<'TXT'
+Meizu 16s Pro Linux · 常用命令速查
+  sysinfo              查看系统信息 (fastfetch)
+  ls / ll / la         列出目录 / 详情 / 含隐藏文件
+  apk add <pkg>        安装软件包 (Alpine 软件源)
+  df -h / free -h      查看存储 / 内存占用
+  ip a                 查看网络接口 (USB: 172.16.42.1)
+  toggle_osk.sh        呼出 / 收起触控键盘
+  help <内建命令>       查看 Bash 内建命令详细说明 (例如 help cd)
+  man / <cmd> --help   查看外部命令帮助
+TXT
+HLP
+chmod +x /usr/local/bin/m1973-help
 
 # 2. Curated gallery wallpaper (Style 6: 极夜水墨孤峰) — prefer compressed JPEG (90% smaller!)
 if [ -s /usr/share/backgrounds/meizu/wallpaper-portrait.jpg ]; then
@@ -98,40 +174,40 @@ MUTED = "#A6A5A0"
 
 ICONS = {
     "apps.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="{FG}">
-  <rect x="7" y="7" width="6.5" height="6.5" rx="1.6"/>
-  <rect x="18.5" y="7" width="6.5" height="6.5" rx="1.6"/>
-  <rect x="7" y="18.5" width="6.5" height="6.5" rx="1.6"/>
-  <rect x="18.5" y="18.5" width="6.5" height="6.5" rx="1.6" fill="{MUTED}"/>
+  <rect x="5.5" y="5.5" width="8" height="8" rx="2"/>
+  <rect x="18.5" y="5.5" width="8" height="8" rx="2"/>
+  <rect x="5.5" y="18.5" width="8" height="8" rx="2"/>
+  <rect x="18.5" y="18.5" width="8" height="8" rx="2" fill="{MUTED}"/>
 </svg>''',
 
-    "terminal.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="5" y="7" width="22" height="18" rx="3.5"/>
-  <polyline points="10.5,13 14,16 10.5,19"/>
-  <line x1="16.5" y1="19" x2="21.5" y2="19"/>
+    "terminal.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="3.5" y="5.5" width="25" height="21" rx="4.2"/>
+  <polyline points="9.5,12.2 14,16 9.5,19.8"/>
+  <line x1="16.5" y1="19.8" x2="22.5" y2="19.8"/>
 </svg>''',
 
-    "files.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M5.5 10.5A2.5 2.5 0 0 1 8 8h4.8l2.2 2.4H24a2.5 2.5 0 0 1 2.5 2.5v9.1A2.5 2.5 0 0 1 24 24.5H8A2.5 2.5 0 0 1 5.5 22z"/>
+    "files.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M3.8 9.8A2.8 2.8 0 0 1 6.6 7h5.4l2.5 2.8H25.4a2.8 2.8 0 0 1 2.8 2.8v10.6a2.8 2.8 0 0 1-2.8 2.8H6.6a2.8 2.8 0 0 1-2.8-2.8z"/>
 </svg>''',
 
-    "browser.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="16" cy="16" r="10"/>
-  <ellipse cx="16" cy="16" rx="4.4" ry="10"/>
-  <line x1="6.5" y1="16" x2="25.5" y2="16"/>
+    "browser.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="16" cy="16" r="11.5"/>
+  <ellipse cx="16" cy="16" rx="5.0" ry="11.5"/>
+  <line x1="5.0" y1="16" x2="27.0" y2="16"/>
 </svg>''',
 
-    "keyboard.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="4.5" y="8.5" width="23" height="15" rx="3"/>
-  <line x1="9" y1="13" x2="10.2" y2="13"/>
-  <line x1="13.5" y1="13" x2="14.7" y2="13"/>
-  <line x1="18" y1="13" x2="19.2" y2="13"/>
-  <line x1="22.5" y1="13" x2="23.2" y2="13"/>
-  <line x1="11" y1="19" x2="21" y2="19"/>
+    "keyboard.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="3.2" y="7.2" width="25.6" height="17.6" rx="3.8"/>
+  <line x1="8.2" y1="12.6" x2="9.8" y2="12.6"/>
+  <line x1="13.2" y1="12.6" x2="14.8" y2="12.6"/>
+  <line x1="18.2" y1="12.6" x2="19.8" y2="12.6"/>
+  <line x1="22.8" y1="12.6" x2="24.2" y2="12.6"/>
+  <line x1="10.0" y1="19.8" x2="22.0" y2="19.8"/>
 </svg>''',
 
-    "power.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke-width="1.9" stroke-linecap="round">
-  <path d="M11.2 9.4A8.8 8.8 0 1 0 20.8 9.4" stroke="{FG}"/>
-  <line x1="16" y1="6.2" x2="16" y2="15" stroke="{ACCENT}"/>
+    "power.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke-width="2.25" stroke-linecap="round">
+  <path d="M9.8 8.6A10.2 10.2 0 1 0 22.2 8.6" stroke="{FG}"/>
+  <line x1="16" y1="4.8" x2="16" y2="15.2" stroke="{ACCENT}"/>
 </svg>''',
 }
 
@@ -161,8 +237,8 @@ with open(os.path.join(THEME_DIR, "themerc"), "w", encoding="utf-8") as f:
         "title_vertical_offset_active=0\n"
         "title_vertical_offset_inactive=0\n"
         "button_layout=|HMC\n"
-        "button_offset=10\n"
-        "button_spacing=4\n"
+        "button_offset=12\n"
+        "button_spacing=6\n"
         "maximized_offset=0\n"
         "show_app_icon=false\n"
         "shadow_delta_height=0\n"
@@ -201,7 +277,7 @@ def write_xpm(name, w, h, palette, rows):
     with open(os.path.join(THEME_DIR, name + ".xpm"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
-H_TITLE = 52
+H_TITLE = 72
 STYLES = {
     "active":   ("#121214", "#28282C", "#1C1C20"),
     "inactive": ("#0B0B0C", "#1A1A1D", "#141416"),
@@ -222,7 +298,7 @@ for st, (bg, rim, sep) in STYLES.items():
     write_xpm(f"bottom-left-{st}", 4, 4, pal, ["rbbb", "rbbb", "rbbb", "rrrr"])
     write_xpm(f"bottom-right-{st}", 4, 4, pal, ["bbbr", "bbbr", "bbbr", "rrrr"])
 
-BW, BH = 46, H_TITLE
+BW, BH = 68, H_TITLE
 CX, CY = (BW - 1) / 2.0, (BH - 1) / 2.0
 
 def seg_dist(px, py, x1, y1, x2, y2):
@@ -234,9 +310,9 @@ def seg_dist(px, py, x1, y1, x2, y2):
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
 def glyph_dist(kind, x, y):
-    r = 7.0
+    r = 10.0
     if kind == "hide":
-        return seg_dist(x, y, CX - r, CY + 1.0, CX + r, CY + 1.0)
+        return seg_dist(x, y, CX - r, CY + 1.5, CX + r, CY + 1.5)
     if kind in ("maximize", "maximize-toggled"):
         return min(
             seg_dist(x, y, CX - r, CY - r, CX + r, CY - r),
@@ -268,7 +344,7 @@ def write_glyph_btn(name, kind, bg_hex, rim_hex, sep_hex, fg_hex):
         line = []
         for x in range(BW):
             d = glyph_dist(kind, x, y)
-            cov = max(0.0, min(1.0, 0.90 + 0.65 - d))
+            cov = max(0.0, min(1.0, 1.15 + 0.65 - d))
             line.append(syms[int(cov * (levels - 1) + 0.5)])
         rows.append("".join(line))
     write_xpm(name, BW, BH, pal, rows)
@@ -289,9 +365,318 @@ for btn, (c_act, c_pre, c_prs, c_ina) in BTN_SPECS.items():
     write_glyph_btn(f"{btn}-inactive", btn, bg_i, rim_i, sep_i, c_ina)
 PY
 
-# 4. Compositor-free pure OLED #000000 "玄墨 · 石墨" GTK3 CSS (zero neon borders, zero blue cast!)
+# 3.5. System-wide "玄墨 · 石墨" GTK3 + GTK2 Dark Theme (/usr/share/themes/Meizu-OLED-Dark)
+#      Fixes white fallback when Adwaita-dark is absent on Alpine, unifying Thunar, AppFinder,
+#      Settings, Dialogs, Menus, Entries, and Selections into our exact OLED/Graphite/Vermilion palette!
+mkdir -p /usr/share/themes/Meizu-OLED-Dark/gtk-3.0 /usr/share/themes/Meizu-OLED-Dark/gtk-2.0
+cat >/usr/share/themes/Meizu-OLED-Dark/index.theme <<'IDX'
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Meizu-OLED-Dark
+Comment=Meizu 16s Pro OLED Graphite Dark Theme
+
+[X-GNOME-Metatheme]
+GtkTheme=Meizu-OLED-Dark
+MetacityTheme=Meizu-OLED-Dark
+IconTheme=Adwaita
+IDX
+
+cat >/usr/share/themes/Meizu-OLED-Dark/gtk-3.0/gtk.css <<'THEMECSS'
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-dark.css");
+
+@define-color theme_fg_color #ECEBE6;
+@define-color theme_text_color #ECEBE6;
+@define-color theme_bg_color #0E0E11;
+@define-color theme_base_color #0A0A0C;
+@define-color theme_selected_bg_color #C84B31;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color insensitive_bg_color #0C0C0E;
+@define-color insensitive_fg_color #6E6D68;
+@define-color insensitive_base_color #09090B;
+@define-color theme_unfocused_fg_color #A6A5A0;
+@define-color theme_unfocused_text_color #ECEBE6;
+@define-color theme_unfocused_bg_color #0C0C0F;
+@define-color theme_unfocused_base_color #09090B;
+@define-color theme_unfocused_selected_bg_color #8F3826;
+@define-color theme_unfocused_selected_fg_color #ECEBE6;
+@define-color borders #232329;
+@define-color unfocused_borders #1B1B20;
+@define-color content_view_bg #0A0A0C;
+@define-color text_view_bg #0A0A0C;
+
+window,
+dialog,
+messagedialog,
+.background {
+    background-color: #0E0E11;
+    color: #ECEBE6;
+}
+
+headerbar,
+.titlebar,
+toolbar,
+.primary-toolbar,
+actionbar,
+statusbar {
+    background-color: #121216;
+    background-image: none;
+    border-color: #232329;
+    color: #ECEBE6;
+    box-shadow: none;
+}
+
+treeview.view,
+iconview,
+.view,
+textview,
+textview text,
+list,
+listbox,
+flowbox {
+    background-color: #0A0A0C;
+    color: #ECEBE6;
+}
+
+treeview.view header button {
+    background-color: #111115;
+    background-image: none;
+    border-color: #222228;
+    color: #A6A5A0;
+}
+
+treeview.view:selected,
+treeview.view:selected:focus,
+iconview:selected,
+iconview:selected:focus,
+.view:selected,
+.view:selected:focus,
+row:selected,
+flowboxchild:selected,
+label selection,
+entry selection,
+textview text selection {
+    background-color: #C84B31;
+    color: #FFFFFF;
+}
+
+placessidebar,
+.sidebar,
+scrolledwindow.sidebar,
+.sidebar list,
+.sidebar treeview.view {
+    background-color: #0F0F13;
+    color: #D8D7D2;
+    border-color: #222228;
+}
+
+placessidebar row:selected,
+.sidebar row:selected {
+    background-color: #1C1C22;
+    color: #FFFFFF;
+    box-shadow: inset 3px 0 0 #C84B31;
+}
+
+button {
+    background-color: #17171C;
+    background-image: none;
+    border: 1px solid #282830;
+    border-radius: 12px;
+    color: #ECEBE6;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+button:hover {
+    background-color: #212128;
+    border-color: #383842;
+    color: #FFFFFF;
+}
+
+button:active,
+button:checked {
+    background-color: #282830;
+    border-color: #C84B31;
+    color: #FFFFFF;
+}
+
+button.suggested-action {
+    background-color: #C84B31;
+    background-image: none;
+    border-color: #D95B40;
+    color: #FFFFFF;
+}
+
+button.destructive-action {
+    background-color: #8C2820;
+    background-image: none;
+    border-color: #B0352B;
+    color: #FFFFFF;
+}
+
+button.flat,
+toolbar button,
+.path-bar button {
+    background-color: transparent;
+    border-color: transparent;
+}
+
+toolbar button:hover,
+.path-bar button:hover,
+.path-bar button:checked {
+    background-color: #1E1E24;
+    border-color: #2E2E38;
+}
+
+entry,
+spinbutton,
+combobox button.combo {
+    background-color: #121216;
+    background-image: none;
+    border: 1px solid #282830;
+    border-radius: 12px;
+    color: #ECEBE6;
+    caret-color: #C84B31;
+    box-shadow: none;
+}
+
+entry:focus,
+spinbutton:focus {
+    border-color: #C84B31;
+    box-shadow: inset 0 0 0 1px #C84B31;
+}
+
+popover,
+popover.background,
+menu,
+.menu,
+.context-menu,
+tooltip,
+tooltip.background {
+    background-color: #121216;
+    background-image: none;
+    border: 1px solid #282830;
+    color: #ECEBE6;
+}
+
+menu menuitem:hover,
+.menu menuitem:hover,
+modelbutton:hover {
+    background-color: #22222A;
+    color: #FFFFFF;
+}
+
+switch {
+    background-color: #1C1C22;
+    border-color: #2E2E38;
+}
+
+switch:checked {
+    background-color: #C84B31;
+    border-color: #C84B31;
+}
+
+checkbutton check:checked,
+radiobutton radio:checked {
+    background-color: #C84B31;
+    background-image: none;
+    border-color: #C84B31;
+    color: #FFFFFF;
+}
+
+progressbar trough,
+scale trough {
+    background-color: #1E1E24;
+    border-color: #282830;
+}
+
+progressbar progress,
+scale highlight {
+    background-color: #C84B31;
+    background-image: none;
+    border-color: #C84B31;
+}
+
+notebook > header {
+    background-color: #0C0C0F;
+    border-color: #222228;
+}
+
+notebook > header > tabs > tab:checked {
+    background-color: #15151A;
+    box-shadow: inset 0 -3px 0 #C84B31;
+    color: #FFFFFF;
+}
+
+scrollbar,
+scrollbar trough {
+    background-color: #0B0B0D;
+    border: none;
+}
+
+scrollbar slider {
+    background-color: #2C2C34;
+    min-width: 12px;
+    min-height: 52px;
+    border-radius: 6px;
+}
+
+scrollbar slider:hover,
+scrollbar slider:active {
+    background-color: #C84B31;
+}
+
+separator {
+    background-color: #202026;
+}
+THEMECSS
+
+cat >/usr/share/themes/Meizu-OLED-Dark/gtk-2.0/gtkrc <<'GTK2RC'
+gtk-color-scheme = "base_color:#0A0A0C\nbg_color:#0E0E11\ntooltip_bg_color:#121216\nselected_bg_color:#C84B31\ntext_color:#ECEBE6\nfg_color:#ECEBE6\ntooltip_fg_color:#ECEBE6\nselected_fg_color:#FFFFFF\nlink_color:#DF7665"
+
+style "meizu-dark" {
+    fg[NORMAL]        = "#ECEBE6"
+    fg[PRELIGHT]      = "#FFFFFF"
+    fg[ACTIVE]        = "#FFFFFF"
+    fg[SELECTED]      = "#FFFFFF"
+    fg[INSENSITIVE]   = "#6E6D68"
+
+    bg[NORMAL]        = "#0E0E11"
+    bg[PRELIGHT]      = "#1B1B21"
+    bg[ACTIVE]        = "#22222A"
+    bg[SELECTED]      = "#C84B31"
+    bg[INSENSITIVE]   = "#0C0C0E"
+
+    base[NORMAL]      = "#0A0A0C"
+    base[PRELIGHT]    = "#141419"
+    base[ACTIVE]      = "#8F3826"
+    base[SELECTED]    = "#C84B31"
+    base[INSENSITIVE] = "#09090B"
+
+    text[NORMAL]      = "#ECEBE6"
+    text[PRELIGHT]    = "#FFFFFF"
+    text[ACTIVE]      = "#FFFFFF"
+    text[SELECTED]    = "#FFFFFF"
+    text[INSENSITIVE] = "#6E6D68"
+}
+class "GtkWidget" style "meizu-dark"
+GTK2RC
+
+cat >/root/.gtkrc-2.0 <<'USERGTK2'
+gtk-theme-name="Meizu-OLED-Dark"
+gtk-font-name="Noto Sans CJK SC 10"
+USERGTK2
+
+# 4. Compositor-free pure OLED #000000 "玄墨 · 石墨" GTK3 CSS (403 PPI smartphone touch sizing!)
+#    Note: xfce4-panel caps panel size at 128px max, so Dock button vertical budget must fit <=128px!
+if [ -x /usr/local/bin/chrome ]; then
+    DOCK_BTN_W=144
+    DOCK_MARGIN_X=8
+else
+    DOCK_BTN_W=180
+    DOCK_MARGIN_X=12
+fi
 mkdir -p /root/.config/gtk-3.0
-cat >/root/.config/gtk-3.0/gtk.css <<'CSS'
+cat >/root/.config/gtk-3.0/gtk.css <<CSS
 window.xfce4-panel,
 .xfce4-panel,
 .xfce4-panel.background {
@@ -308,10 +693,10 @@ window.xfce4-panel,
     background-image: none;
     color: #ECEBE6;
     border: none;
-    border-radius: 14px;
+    border-radius: 16px;
     box-shadow: none;
     margin: 4px 4px;
-    padding: 2px 10px;
+    padding: 4px 12px;
     text-shadow: none;
     -gtk-icon-shadow: none;
 }
@@ -335,34 +720,40 @@ window.xfce4-panel,
 #clock-button label {
     color: #ECEBE6;
     font-weight: 600;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.5px;
 }
 
 #applicationmenu-button,
 #clock-button,
 .xfce4-panel .tasklist button {
-    min-height: 48px;
-    padding: 0 14px;
-    margin: 10px 4px 6px 4px;
-    border-radius: 14px;
+    min-height: 64px;
+    padding: 0 16px;
+    margin: 12px 5px 8px 5px;
+    border-radius: 16px;
     background-color: transparent;
     border: none;
 }
 
 #applicationmenu-button {
-    margin-left: 72px;
-    font-size: 24px;
+    margin-left: 68px;
+}
+
+#applicationmenu-button label {
+    font-size: 30px;
 }
 
 #clock-button {
-    margin-right: 72px;
-    font-size: 24px;
+    margin-right: 68px;
 }
 
-/* Tasklist: matte graphite active surface + subtle 2px warm off-white underline */
+#clock-button label {
+    font-size: 30px;
+}
+
+/* Tasklist: matte graphite active surface + subtle 2.5px warm off-white underline */
 .xfce4-panel .tasklist button {
-    padding: 0 8px;
-    min-width: 56px;
+    padding: 0 12px;
+    min-width: 76px;
     color: #8C8B86;
 }
 .xfce4-panel .tasklist button > box,
@@ -373,68 +764,101 @@ window.xfce4-panel,
 .xfce4-panel .tasklist button:checked,
 .xfce4-panel .tasklist button:active {
     background-color: #18181B;
-    box-shadow: inset 0 -2px 0 #ECEBE6;
+    box-shadow: inset 0 -3px 0 #ECEBE6;
     color: #ECEBE6;
 }
 
-/* Bottom Dock: frameless floating monochrome linear icons on true OLED black */
-.xfce4-panel .launcher button,
-.xfce4-panel .launcher togglebutton {
-    min-width: 104px;
-    min-height: 82px;
-    padding: 8px;
-    margin: 14px 14px 32px 14px;
-    background-color: transparent;
-    border: 1px solid transparent;
-    border-radius: 22px;
+/* Bottom Dock: tactile matte-graphite smartphone cards across all 4/5 launcher IDs (128px panel height) */
+#launcher-13 button,
+#launcher-14 button,
+#launcher-15 button,
+#launcher-19 button,
+#launcher-20 button {
+    min-width: ${DOCK_BTN_W}px;
+    min-height: 0;
+    padding: 10px 16px;
+    margin: 10px ${DOCK_MARGIN_X}px 16px ${DOCK_MARGIN_X}px;
+    background-color: #131317;
+    border: 1px solid #26262E;
+    border-radius: 24px;
 }
 
-.xfce4-panel .launcher button:hover,
-.xfce4-panel .launcher togglebutton:hover {
-    background-color: #161619;
-    border-color: #242428;
+#launcher-13 button:hover,
+#launcher-14 button:hover,
+#launcher-15 button:hover,
+#launcher-19 button:hover {
+    background-color: #1D1D23;
+    border-color: #363642;
 }
 
-.xfce4-panel .launcher button:active,
-.xfce4-panel .launcher togglebutton:active {
-    background-color: #222226;
-    border-color: #34343A;
+#launcher-13 button:active,
+#launcher-14 button:active,
+#launcher-15 button:active,
+#launcher-19 button:active {
+    background-color: #272730;
+    border-color: #C84B31;
+}
+
+#launcher-20 button {
+    background-color: #171111;
+    border-color: #342220;
 }
 
 #launcher-20 button:hover,
 #launcher-20 button:active {
-    background-color: #1E1311;
-    border-color: #5C2820;
+    background-color: #261614;
+    border-color: #C84B31;
 }
 
 #separator-23 {
-    color: #26262A;
-    margin: 28px 8px 44px 8px;
+    color: #2E2E36;
+    margin: 28px 10px 34px 10px;
     min-width: 1px;
 }
 
 VteTerminal,
 vte-terminal {
-    padding: 16px 18px;
+    padding: 14px 16px;
 }
 
+/* Touch-sized menus, scrollbars, entries & buttons across all GTK3 apps */
 menu,
 .menu {
     background-color: #101012;
     border: 1px solid #26262A;
-    border-radius: 12px;
+    border-radius: 16px;
+    padding: 8px 6px;
     color: #ECEBE6;
 }
+menu menuitem,
+.menu menuitem,
+modelbutton {
+    min-height: 52px;
+    padding: 10px 18px;
+    border-radius: 12px;
+}
 menu menuitem:hover,
-.menu menuitem:hover {
-    background-color: #1E1E22;
+.menu menuitem:hover,
+modelbutton:hover {
+    background-color: #1F1F24;
     color: #FFFFFF;
+}
+scrollbar slider {
+    min-width: 12px;
+    min-height: 52px;
+    border-radius: 6px;
+}
+entry {
+    min-height: 50px;
+    padding: 6px 12px;
 }
 CSS
 
 cat >/root/.config/gtk-3.0/settings.ini <<'GTKINI'
 [Settings]
-gtk-theme-name=Adwaita-dark
+gtk-theme-name=Meizu-OLED-Dark
+gtk-font-name=Noto Sans CJK SC 10
+gtk-icon-sizes=gtk-menu=32,32:gtk-small-toolbar=36,36:gtk-large-toolbar=48,48:gtk-button=36,36:gtk-dnd=64,64:gtk-dialog=64,64
 gtk-double-click-time=450
 gtk-double-click-distance=36
 gtk-dnd-drag-threshold=20
@@ -475,12 +899,13 @@ FONTCFG
 fc-cache -f >/dev/null 2>&1 || true
 
 xfconf-query -c xsettings -p /Gdk/WindowScalingFactor -n -t int -s 1
-xfconf-query -c xsettings -p /Xft/DPI -n -t int -s 204
+xfconf-query -c xsettings -p /Xft/DPI -n -t int -s 256
 xfconf-query -c xsettings -p /Xft/Antialias -n -t int -s 1
 xfconf-query -c xsettings -p /Xft/HintStyle -n -t string -s "hintslight"
 xfconf-query -c xsettings -p /Xft/RGBA -n -t string -s "none"
-xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "Adwaita-dark"
-xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s "Noto Sans CJK SC 9"
+xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "Meizu-OLED-Dark"
+xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s "Noto Sans CJK SC 10"
+xfconf-query -c xsettings -p /Gtk/IconSizes -n -t string -s "gtk-menu=32,32:gtk-small-toolbar=36,36:gtk-large-toolbar=48,48:gtk-button=36,36:gtk-dnd=64,64:gtk-dialog=64,64" 2>/dev/null || true
 xfconf-query -c xsettings -p /Gtk/EnableAccessibility -n -t bool -s true 2>/dev/null || true
 gsettings set org.gnome.desktop.interface toolkit-accessibility true 2>/dev/null || true
 # Touch-friendly double-tap & drag thresholds for 403 PPI (default 5px is 0.3mm!)
@@ -488,19 +913,30 @@ xfconf-query -c xsettings -p /Net/DoubleClickTime -n -t int -s 450
 xfconf-query -c xsettings -p /Net/DoubleClickDistance -n -t int -s 36
 xfconf-query -c xsettings -p /Net/DndDragThreshold -n -t int -s 20
 
-# Thunar smartphone touch UX: single-tap opens folders/files immediately (long-press = right-click!)
+# Thunar smartphone touch UX: single-tap opens folders/files immediately + 200% touch icon grid + clean mobile layout!
 xfconf-query -c thunar -p /misc-single-click -n -t bool -s true 2>/dev/null || true
 xfconf-query -c thunar -p /misc-single-click-timeout -n -t uint -s 0 2>/dev/null || true
-xfconf-query -c thunar -p /last-icon-view-zoom-level -n -t string -s "THUNAR_ZOOM_LEVEL_100_PERCENT" 2>/dev/null || true
+xfconf-query -c thunar -p /misc-show-root-warning -n -t bool -s false 2>/dev/null || true
+xfconf-query -c thunar -p /last-menubar-visible -n -t bool -s false 2>/dev/null || true
+xfconf-query -c thunar -p /misc-remember-geometry -n -t bool -s true 2>/dev/null || true
+xfconf-query -c thunar -p /last-window-width -n -t int -s 992 2>/dev/null || true
+xfconf-query -c thunar -p /last-window-height -n -t int -s 1420 2>/dev/null || true
+xfconf-query -c thunar -p /last-window-maximized -n -t bool -s false 2>/dev/null || true
+xfconf-query -c thunar -p /last-separator-position -n -t int -s 250 2>/dev/null || true
+xfconf-query -c thunar -p /last-icon-view-zoom-level -n -t string -s "THUNAR_ZOOM_LEVEL_200_PERCENT" 2>/dev/null || true
+xfconf-query -c thunar -p /last-details-view-zoom-level -n -t string -s "THUNAR_ZOOM_LEVEL_150_PERCENT" 2>/dev/null || true
+xfconf-query -c thunar -p /shortcuts-icon-size -n -t string -s "THUNAR_ICON_SIZE_48" 2>/dev/null || true
+xfconf-query -c thunar -p /tree-icon-size -n -t string -s "THUNAR_ICON_SIZE_32" 2>/dev/null || true
 
 xfconf-query -c xfwm4 -p /general/theme -n -t string -s "Meizu-OLED-Dark"
-xfconf-query -c xfwm4 -p /general/title_font -n -t string -s "Noto Sans CJK SC Bold 10"
+xfconf-query -c xfwm4 -p /general/title_font -n -t string -s "Noto Sans CJK SC Bold 9.5"
 xfconf-query -c xfwm4 -p /general/button_layout -n -t string -s "|HMC"
 xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false
+xfconf-query -c xfwm4 -p /general/placement_ratio -n -t int -s 100 2>/dev/null || true
 xfconf-query -c xfwm4 -p /general/margin_top -n -t int -s 108
-xfconf-query -c xfwm4 -p /general/margin_bottom -n -t int -s 164
-xfconf-query -c xfwm4 -p /general/margin_left -n -t int -s 28
-xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s 28
+xfconf-query -c xfwm4 -p /general/margin_bottom -n -t int -s 140
+xfconf-query -c xfwm4 -p /general/margin_left -n -t int -s 24
+xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s 24
 xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/power-button-action -n -t uint -s 3 2>/dev/null || true
 
 # 6. Top bar: frameless OLED typography (∷ 应用 | grouped tasklist | spacer | symbolic tray | clock)
@@ -508,7 +944,7 @@ pkill xfce4-panel 2>/dev/null || true
 sleep 0.5
 xfconf-query -c xfce4-panel -p /panels/dark-mode -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 74
+xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 96
 xfconf-query -c xfce4-panel -p /panels/panel-1/nrows -n -t int -s 1
 xfconf-query -c xfce4-panel -p /panels/panel-1/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-1/length-adjust -n -t bool -s false
@@ -516,7 +952,7 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-1/position -n -t string -s "p=6;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-1/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 32
+xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 44
 
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -n -t string -s " 应用"
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -n -t bool -s true
@@ -528,19 +964,21 @@ xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-labels -n -t bool -s false
 xfconf-query -c xfce4-panel -p /plugins/plugin-3 -n -t string -s "separator"
 xfconf-query -c xfce4-panel -p /plugins/plugin-3/expand -n -t bool -s true
 xfconf-query -c xfce4-panel -p /plugins/plugin-3/style -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /plugins/plugin-6/symbolic-icons -n -t bool -s true 2>/dev/null || true
-xfconf-query -c xfce4-panel -p /plugins/plugin-6/icon-size -n -t int -s 18 2>/dev/null || true
+xfconf-query -c xfce4-panel -p /plugins/plugin-6/symbolic-icons -n -t bool -s false 2>/dev/null || true
+xfconf-query -c xfce4-panel -p /plugins/plugin-6/square-icons -n -t bool -s true 2>/dev/null || true
+xfconf-query -c xfce4-panel -p /plugins/plugin-6/icon-size -n -t int -s 38 2>/dev/null || true
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/mode -n -t uint -s 2
-xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-format -n -t string -s "%H:%M"
+CUR_TFMT=$(xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-format 2>/dev/null || true)
+[ -n "$CUR_TFMT" ] || xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-format -n -t string -s "%H:%M"
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-layout -n -t uint -s 3
-xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-font -n -t string -s "Noto Sans CJK SC 11"
+xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-font -n -t string -s "Noto Sans CJK SC Bold 10"
 xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
     -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 6 -t int -s 8
 
-# 7. Bottom Dock: 5 cohesive monochrome icons grouped by a hairline separator
-#    [ 终端 · 文件 · 浏览器 ] │ [ 键盘 · 电源 ]
+# 7. Bottom Dock: bold 64px monochrome icons inside 180x102 matte-graphite tactile cards (128px max XFCE panel height!)
+#    [ 终端 · 文件 (· 浏览器) ] │ [ 键盘 · 电源 ]
 xfconf-query -c xfce4-panel -p /panels/panel-2/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t int -s 134
+xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t int -s 128
 xfconf-query -c xfce4-panel -p /panels/panel-2/nrows -n -t int -s 1
 xfconf-query -c xfce4-panel -p /panels/panel-2/length -n -t int -s 100
 xfconf-query -c xfce4-panel -p /panels/panel-2/length-adjust -n -t bool -s false
@@ -548,7 +986,7 @@ xfconf-query -c xfce4-panel -p /panels/panel-2/autohide-behavior -n -t int -s 0
 xfconf-query -c xfce4-panel -p /panels/panel-2/position -n -t string -s "p=8;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-2/position-locked -n -t bool -s true
 xfconf-query -c xfce4-panel -p /panels/panel-2/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s 48
+xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s 64
 
 mkdir -p /root/.config/xfce4/panel/launcher-13 \
          /root/.config/xfce4/panel/launcher-14 \
@@ -561,10 +999,14 @@ cat >/root/.config/xfce4/panel/launcher-13/m1973-terminal.desktop <<'EOF'
 Version=1.0
 Type=Application
 Name=终端
-Exec=xfce4-terminal
+Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --command="/bin/bash -l"
+Path=/root
 Icon=/usr/share/icons/meizu-ink/terminal.svg
 Terminal=false
 EOF
+if [ -f /usr/share/applications/xfce4-terminal.desktop ]; then
+    sed -i 's|^Exec=xfce4-terminal.*|Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --command="/bin/bash -l"|' /usr/share/applications/xfce4-terminal.desktop 2>/dev/null || true
+fi
 
 cat >/root/.config/xfce4/panel/launcher-14/m1973-files.desktop <<'EOF'
 [Desktop Entry]
@@ -651,7 +1093,7 @@ for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep "image-style")
     xfconf-query -c xfce4-desktop -p "$prop" -s 5
 done
 
-# 9. Charcoal-ink terminal (#0B0B0C + vermilion cursor + muted mineral palette + truly hidden scrollbar!)
+# 9. Charcoal-ink terminal (#0B0B0C + vermilion cursor + zoom inner font without resizing window!)
 mkdir -p /root/.config/xfce4/terminal
 cat >/root/.config/xfce4/terminal/terminalrc <<'TERM'
 [Configuration]
@@ -664,24 +1106,39 @@ BackgroundMode=TERMINAL_BACKGROUND_SOLID
 ScrollingBar=TERMINAL_SCROLLBAR_NONE
 MiscMenubarDefault=FALSE
 MiscBordersDefault=TRUE
+MiscResizeOnZoom=FALSE
+MiscMouseWheelZoom=TRUE
+MiscRewrapOnResize=TRUE
+UseDefaultWorkingDir=TRUE
+DefaultWorkingDir=/root
+CommandLoginShell=TRUE
 TERM
 xfconf-query -c xfce4-terminal -p /misc-borders-default -n -t bool -s true 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /misc-menubar-default -n -t bool -s false 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /misc-resize-on-zoom -n -t bool -s false 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /misc-mouse-wheel-zoom -n -t bool -s true 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /misc-rewrap-on-resize -n -t bool -s true 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /use-default-working-dir -n -t bool -s true 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /default-working-dir -n -t string -s "/root" 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /misc-default-working-dir -n -t string -s "/root" 2>/dev/null || true
+xfconf-query -c xfce4-terminal -p /command-login-shell -n -t bool -s true 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /scrolling-bar -n -t string -s "TERMINAL_SCROLLBAR_NONE" 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /font-name -n -t string -s "DejaVu Sans Mono 8" 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /color-background -n -t string -s "#0B0B0C" 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /color-foreground -n -t string -s "#E6E5E0" 2>/dev/null || true
 xfconf-query -c xfce4-terminal -p /color-cursor -n -t string -s "#C84B31" 2>/dev/null || true
 
-# 10. Reload xfdesktop, xfwm4 theme, and xfce4-panel cleanly
+# 10. Reload xfsettingsd, xfdesktop, xfwm4 theme (replace WM so 72px titlebar applies immediately!), and xfce4-panel
+pgrep -x xfsettingsd >/dev/null 2>&1 || xfsettingsd --display=:0 >/dev/null 2>&1 &
 pkill xfdesktop 2>/dev/null || true
 pkill xfce4-terminal 2>/dev/null || true
-sleep 0.8
+sleep 0.6
+xfwm4 --replace --display=:0 >/dev/null 2>&1 &
 xfdesktop --display=:0 >/dev/null 2>&1 &
 xfce4-panel >/dev/null 2>&1 &
 sleep 1.2
 xfdesktop --reload >/dev/null 2>&1 || true
-xfce4-terminal --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=64x24+68+152 -e "sh -c 'fastfetch; echo; echo \"[触控] 单击打开文件 · 长按/双指轻点右键 · 双指滚动\"; echo \"[按键] 短按电源息屏 · 长按电源菜单 · 音量+ & - 唤起键盘\"; echo \"[SSH ] root@172.16.42.1 (密码: linux)\"; exec sh'" >/dev/null 2>&1 &
+xfce4-terminal --working-directory=/root --default-working-directory=/root --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=56x23+36+122 -e "$SHELL_BIN -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec $SHELL_BIN -i'" >/dev/null 2>&1 &
 
 # Conditional nm-applet: only launch when a real wireless iface (wlan*) exists,
 # avoiding the jarring red-X wired icon mistaken for VPN!

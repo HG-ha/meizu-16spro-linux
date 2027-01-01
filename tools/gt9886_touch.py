@@ -69,12 +69,12 @@ BYTES_PER_POINT = 8
 
 # Gesture tuning (403 PPI ~ 16 px/mm)
 TAP_DEADZONE_PX = 8.0
-LONG_PRESS_DEADZONE_PX = 22.0
+LONG_PRESS_DEADZONE_PX = 28.0
 LONG_PRESS_SEC = 0.55
 TWO_TAP_MAX_SEC = 0.28
 TWO_TAP_MAX_MOVE_PX = 34.0
 SCROLL_STEP_PX = 28.0
-PINCH_STEP_PX = 72.0
+PINCH_STEP_PX = 56.0
 KBD_RECT_FILE = "/tmp/m1973_kbd_rect"
 
 TOUCH_ADDR = 0x5d
@@ -227,7 +227,7 @@ def emit_zoom(pfd, x, y, steps):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 env=env, text=True, bufsize=1,
             )
-        _XDO_PROC.stdin.write(f"key --clearmodifiers {key}\n")
+        _XDO_PROC.stdin.write(f"key {key}\n")
         _XDO_PROC.stdin.flush()
         print(f"[touch] pinch zoom {key} ({x},{y})", flush=True)
     except OSError as e:
@@ -242,7 +242,7 @@ def point_in_kbd(x, y, now):
     """Never hijack long-press or pinch inside the active virtual keyboard!"""
     global _KBD_RECT_CACHE
     ts, rect = _KBD_RECT_CACHE
-    if now - ts >= 0.20:
+    if now - ts >= 0.03:
         rect = None
         try:
             with open(KBD_RECT_FILE, "r") as f:
@@ -288,12 +288,13 @@ def main():
     active_slots = {}   # slot_id -> tracking_id
     next_tid = 1
 
-    # Single-finger tap anchor & long-press state
+    # Single-finger tap anchor & long-press state (decoupled so 1-2mm thumb hold still triggers right-click!)
     single_active = False
     single_start_t = 0.0
     anchor_x = 0
     anchor_y = 0
-    anchor_locked = False
+    tap_locked = False
+    lp_eligible = False
     long_press_fired = False
     suppressed_until_all_up = False
 
@@ -327,7 +328,7 @@ def main():
                 and not two_active
                 and not long_press_fired
                 and not suppressed_until_all_up
-                and anchor_locked
+                and lp_eligible
                 and not point_in_kbd(anchor_x, anchor_y, now)
                 and (now - single_start_t) >= LONG_PRESS_SEC
             ):
@@ -388,17 +389,16 @@ def main():
                             print(f"GESTURE 2-finger tap right-click ({mx},{my})", flush=True)
                         emit_right_click(pfd, mx, my)
                 single_active = False
-                anchor_locked = False
+                tap_locked = False
+                lp_eligible = False
                 long_press_fired = False
                 suppressed_until_all_up = False
                 two_active = False
                 two_scrolled = False
                 two_ever_more_than_two = False
                 release_all_touch(ufd, active_slots)
-            elif n == 2 and not suppressed_until_all_up and not point_in_kbd(
-                (list(cur.values())[0][0] + list(cur.values())[1][0]) * 0.5,
-                (list(cur.values())[0][1] + list(cur.values())[1][1]) * 0.5,
-                now,
+            elif n == 2 and not suppressed_until_all_up and not any(
+                point_in_kbd(px, py, now) for px, py, _ in cur.values()
             ):
                 pts = list(cur.values())
                 mid_x = (pts[0][0] + pts[1][0]) * 0.5
@@ -431,7 +431,7 @@ def main():
                     if not two_pinch_mode and total_dd >= PINCH_STEP_PX and total_dd >= dist0 * 0.7:
                         two_pinch_mode = True
                     if two_pinch_mode:
-                        if abs(ddist) >= PINCH_STEP_PX and (now - two_last_zoom_t) >= 0.16:
+                        if abs(ddist) >= PINCH_STEP_PX and (now - two_last_zoom_t) >= 0.12:
                             zsteps = 1 if ddist > 0 else -1
                             two_pinch_dist = cur_dist
                             two_last_zoom_t = now
@@ -470,17 +470,17 @@ def main():
                         single_active = True
                         single_start_t = now
                         anchor_x, anchor_y = rx, ry
-                        anchor_locked = True
+                        tap_locked = True
+                        lp_eligible = True
                         long_press_fired = False
                     else:
                         dist = math.hypot(rx - anchor_x, ry - anchor_y)
-                        if anchor_locked and dist <= TAP_DEADZONE_PX:
+                        if tap_locked and dist <= TAP_DEADZONE_PX:
                             cur[fid] = (anchor_x, anchor_y, rw)
-                        elif dist > LONG_PRESS_DEADZONE_PX:
-                            anchor_locked = False
                         else:
-                            # Between TAP_DEADZONE and LONG_PRESS_DEADZONE: keep tracking raw, cancel long-press
-                            anchor_locked = False
+                            tap_locked = False
+                            if dist > LONG_PRESS_DEADZONE_PX:
+                                lp_eligible = False
 
                 # Emit normal MT Protocol B events (1 finger or 3+ fingers)
                 for fid in list(active_slots.keys()):
@@ -489,9 +489,11 @@ def main():
                         emit(ufd, EV_ABS, ABS_MT_TRACKING_ID, -1)
                         del active_slots[fid]
 
+                first_fid = min(cur.keys())
                 for fid, (x, y, w) in cur.items():
+                    is_new = fid not in active_slots
                     emit(ufd, EV_ABS, ABS_MT_SLOT, fid)
-                    if fid not in active_slots:
+                    if is_new:
                         active_slots[fid] = next_tid
                         next_tid = (next_tid % 60000) + 1
                         emit(ufd, EV_ABS, ABS_MT_TRACKING_ID, active_slots[fid])
@@ -499,7 +501,6 @@ def main():
                     emit(ufd, EV_ABS, ABS_MT_POSITION_Y, y)
                     emit(ufd, EV_ABS, ABS_MT_TOUCH_MAJOR, w)
 
-                first_fid = min(cur.keys())
                 fx, fy, _ = cur[first_fid]
                 emit(ufd, EV_ABS, ABS_X, fx)
                 emit(ufd, EV_ABS, ABS_Y, fy)

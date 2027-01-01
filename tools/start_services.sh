@@ -13,6 +13,7 @@ export XDG_RUNTIME_DIR=/tmp/runtime-root
 export NO_AT_BRIDGE=0
 mkdir -p "$XDG_RUNTIME_DIR" /run/dbus /var/run/dbus /var/lib/NetworkManager /var/log
 chmod 700 "$XDG_RUNTIME_DIR"
+cd /root 2>/dev/null || true
 
 # Advance the real boot splash progress bar on /dev/fb0 while desktop is still starting
 splash_progress() {

@@ -266,13 +266,13 @@ Type=Application
 Name=Power
 Name[zh_CN]=电源菜单
 Comment=Power, Sleep, Reboot and Shutdown menu
-Exec=xfce4-session-logout
+Exec=sh -c "pkill -USR1 -f /usr/local/bin/hw_buttons.py || exec xfce4-session-logout"
 Icon=system-shutdown
 Terminal=false
 Categories=System;
 DESK
 
-    # Default browser wrapper for bare-metal ARM64 root + simple-fb (Chromium 159 HiDPI)
+    # Default browser wrapper for bare-metal ARM64 root + simple-fb (Chromium 403-PPI smartphone scale)
     cat >/usr/local/bin/chrome <<"CHSH"
 #!/bin/sh
 export LANG=zh_CN.UTF-8
@@ -285,9 +285,9 @@ exec /usr/bin/chromium \
   --disable-software-rasterizer \
   --disable-dev-shm-usage \
   --ozone-platform=x11 \
-  --force-device-scale-factor=1.25 \
-  --window-size=816,1560 \
-  --window-position=32,96 \
+  --force-device-scale-factor=2.25 \
+  --window-size=440,800 \
+  --window-position=20,108 \
   --lang=zh-CN \
   "$@"
 CHSH
@@ -340,6 +340,7 @@ mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 mkdir -p /run/dbus
 [ -S /run/dbus/system_bus_socket ] || dbus-daemon --system --fork 2>/dev/null || true
+cd /root 2>/dev/null || true
 exec xinit /usr/bin/startxfce4 -- :0 -keeptty -nolisten tcp vt1
 GUISH
     chmod +x /usr/local/bin/start-gui

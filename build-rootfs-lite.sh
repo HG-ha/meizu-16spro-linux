@@ -233,6 +233,7 @@ mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 mkdir -p /run/dbus
 [ -S /run/dbus/system_bus_socket ] || dbus-daemon --system --fork 2>/dev/null || true
+cd /root 2>/dev/null || true
 exec xinit /usr/bin/startxfce4 -- :0 -keeptty -nolisten tcp vt1
 GUISH
     chmod +x /usr/local/bin/start-gui

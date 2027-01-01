@@ -267,8 +267,8 @@ class CanvasKeyboard:
         self.last_shift_t = 0.0
 
         self.kw = 1080
-        self.kh = 720
-        self.bar_h = 112
+        self.kh = 768
+        self.bar_h = 124
         self.hit_items = []
         self.cand_items = []
 
@@ -291,12 +291,16 @@ class CanvasKeyboard:
             | Gdk.EventMask.BUTTON1_MOTION_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK
             | Gdk.EventMask.LEAVE_NOTIFY_MASK
+            | Gdk.EventMask.TOUCH_MASK
         )
         self.da.connect("draw", self._on_draw)
         self.da.connect("button-press-event", self._on_press)
         self.da.connect("motion-notify-event", self._on_motion)
         self.da.connect("button-release-event", self._on_release)
+        self.da.connect("touch-event", self._on_touch)
         self.win.add(self.da)
+        self.touch_seq_map = {}  # seq_key -> (item, down_x, down_y)
+        self._last_touch_t = 0.0
 
         self._position_window()
         self._rebuild_layout()
@@ -334,13 +338,13 @@ class CanvasKeyboard:
         sw = scr.get_width() if scr else 1080
         sh = scr.get_height() if scr else 2232
         if sw <= sh:
-            kw, kh = sw, 720
-            kx, ky = 0, sh - 134 - kh
-            self.bar_h = 112
+            kw, kh = sw, 768
+            kx, ky = 0, sh - 128 - kh
+            self.bar_h = 124
         else:
-            kw, kh = min(sw - 120, 1400), 490
-            kx, ky = (sw - kw) // 2, sh - 134 - kh
-            self.bar_h = 84
+            kw, kh = min(sw - 120, 1460), 520
+            kx, ky = (sw - kw) // 2, sh - 128 - kh
+            self.bar_h = 92
         self.kw, self.kh = kw, kh
         self.win.set_default_size(kw, kh)
         self.win.set_size_request(kw, kh)
@@ -393,7 +397,10 @@ class CanvasKeyboard:
         if self.alt_on:
             mods.append("alt")
         combo = "+".join(mods + [keysym]) if mods else keysym
-        self.xdo.send(f"key --clearmodifiers {combo}")
+        # CRITICAL: NEVER pass --clearmodifiers while a finger is touching the screen!
+        # xdotool --clearmodifiers sees Button1Mask from the touch and synthesizes fake
+        # XTEST ButtonPress events right back onto our keyboard window (multi-delete & freeze loop).
+        self.xdo.send(f"key --delay 0 {combo}")
         if mods:
             self.ctrl_on = False
             self.alt_on = False
@@ -410,12 +417,12 @@ class CanvasKeyboard:
             # Pure ASCII Unicode keysyms with 32ms spacing so X11/VTE never drops
             # the 2nd+ CJK char when xdotool reuses its temporary keysym slot!
             syms = " ".join(f"U{ord(c):04x}" for c in text)
-            self.xdo.send(f"key --clearmodifiers --delay 32 {syms}")
+            self.xdo.send(f"key --delay 32 {syms}")
         elif any(c in text for c in (" ", "\t", "\"", "'", "\\")):
             esc = text.replace("\\", "\\\\").replace("'", "'\\''")
-            self.xdo.send(f"type --clearmodifiers --delay 8 '{esc}'")
+            self.xdo.send(f"type --delay 8 '{esc}'")
         else:
-            self.xdo.send(f"type --clearmodifiers --delay 8 {text}")
+            self.xdo.send(f"type --delay 8 {text}")
 
     # ---- Layout Computation (fixed pixel geometry, never jumps!) ----
     def _rebuild_layout(self):
@@ -608,32 +615,32 @@ class CanvasKeyboard:
         self.cand_items = []
         if self.buffer and self.zh_mode:
             segs = "'".join(self.engine.segment(self.buffer))
-            self._draw_text(cr, segs, 18, 6, W - 200, 30, "DejaVu Sans Mono", 21, True, ACCENT, "left", "center")
+            self._draw_text(cr, segs, 18, 6, W - 200, 34, "DejaVu Sans Mono", 24, True, ACCENT, "left", "center")
 
             clip_w = W - 184
             cr.save()
-            cr.rectangle(8, 38, clip_w, bh - 44)
+            cr.rectangle(8, 42, clip_w, bh - 48)
             cr.clip()
             cx = 12.0 - self.cand_scroll_x
             for idx, (txt, clen) in enumerate(self.cands[:28]):
                 layout = PangoCairo.create_layout(cr)
                 fd = Pango.FontDescription()
                 fd.set_family("Noto Sans CJK SC")
-                fd.set_absolute_size(34 * Pango.SCALE)
+                fd.set_absolute_size(40 * Pango.SCALE)
                 fd.set_weight(Pango.Weight.SEMIBOLD if idx == 0 else Pango.Weight.NORMAL)
                 layout.set_font_description(fd)
                 layout.set_text(txt, -1)
                 tw, th = layout.get_pixel_size()
-                cw = tw + 34.0
+                cw = tw + 38.0
                 if idx == 0:
                     cr.set_source_rgb(0.114, 0.114, 0.133)
-                    rounded_rect(cr, cx, 42, cw, bh - 50, 11)
+                    rounded_rect(cr, cx, 44, cw, bh - 52, 12)
                     cr.fill()
                 cr.set_source_rgb(*(INK_WHITE if idx == 0 else INK))
-                cr.move_to(cx + 17.0, 42 + (bh - 50 - th) / 2.0)
+                cr.move_to(cx + 19.0, 44 + (bh - 52 - th) / 2.0)
                 PangoCairo.show_layout(cr, layout)
-                self.cand_items.append({"text": txt, "clen": clen, "x": cx, "y": 38, "w": cw, "h": bh - 42})
-                cx += cw + 8.0
+                self.cand_items.append({"text": txt, "clen": clen, "x": cx, "y": 42, "w": cw, "h": bh - 46})
+                cx += cw + 10.0
             total_w = cx + self.cand_scroll_x - 12.0
             self.cand_max_scroll = max(0.0, total_w - clip_w)
             cr.restore()
@@ -647,47 +654,47 @@ class CanvasKeyboard:
                 bg = KEY_ENTER_PRESS if pressed else KEY_ENTER
                 bd = bg
                 fg = INK_WHITE
-                fs = 29
+                fs = 33
                 bold = True
             elif kind == "bar":
                 bg = KEY_ACTIVE if it.get("on") else (KEY_PRESS if pressed else (0.078, 0.078, 0.090))
                 bd = KEY_ACTIVE if it.get("on") else (0.133, 0.133, 0.153)
-                fg = INK_DARK if it.get("on") else (0.85, 0.84, 0.82)
-                fs = 22
+                fg = INK_DARK if it.get("on") else (0.88, 0.87, 0.85)
+                fs = 26
                 bold = True
             elif kind in ("fn", "bs"):
                 bg = KEY_ACTIVE if it.get("on") else (KEY_PRESS if pressed else KEY_FN)
                 bd = KEY_ACTIVE if it.get("on") else KEY_FN_BORDER
-                fg = INK_DARK if it.get("on") else (0.82, 0.81, 0.79)
-                fs = 27
+                fg = INK_DARK if it.get("on") else (0.86, 0.85, 0.83)
+                fs = 31
                 bold = True
             elif kind == "space":
                 bg = KEY_PRESS if pressed else KEY_BG
                 bd = KEY_BORDER
                 fg = INK_MUTED
-                fs = 25
+                fs = 28
                 bold = False
             elif kind == "cand_grid":
                 bg = KEY_PRESS if pressed else (0.086, 0.086, 0.102)
                 bd = KEY_FN_BORDER
                 fg = INK
-                fs = 32
+                fs = 36
                 bold = False
             elif kind == "alpha":
                 bg = KEY_PRESS if pressed else KEY_BG
                 bd = (0.28, 0.28, 0.32) if pressed else KEY_BORDER
                 fg = INK
-                fs = 39
+                fs = 45
                 bold = False
             else:
                 bg = KEY_PRESS if pressed else KEY_BG
                 bd = KEY_BORDER
                 fg = INK
-                fs = 33
+                fs = 38
                 bold = False
 
             cr.set_source_rgb(*bg)
-            rounded_rect(cr, x, y, w, h, 12)
+            rounded_rect(cr, x, y, w, h, 14)
             cr.fill_preserve()
             cr.set_source_rgb(*bd)
             cr.set_line_width(1.0)
@@ -697,26 +704,70 @@ class CanvasKeyboard:
             sub = it.get("sub")
             if sub:
                 scol = ACCENT if (pressed and (self.swipe_up or self.longpress_fired)) else INK_SUB
-                self._draw_text(cr, sub, x, y + 6, w - 10, 22, "DejaVu Sans", 16, True, scol, "right", "top")
+                self._draw_text(cr, sub, x, y + 7, w - 11, 24, "DejaVu Sans", 19, True, scol, "right", "top")
 
         # Inline floating key preview pill (drawn inside canvas — zero extra X11 popup windows!)
         if self.active_item and self.active_item["kind"] in ("alpha", "text"):
             it = self.active_item
             txt = it["sub"] if (it.get("sub") and (self.swipe_up or self.longpress_fired)) else it["label"]
-            pw, ph = 86.0, 82.0
+            pw, ph = 98.0, 94.0
             px = max(8.0, min(W - pw - 8.0, it["x"] + (it["w"] - pw) / 2.0))
             py = max(6.0, it["y"] - ph - 10.0)
             cr.set_source_rgb(0.18, 0.18, 0.21)
-            rounded_rect(cr, px, py, pw, ph, 14)
+            rounded_rect(cr, px, py, pw, ph, 16)
             cr.fill_preserve()
             cr.set_source_rgb(*(ACCENT if (self.swipe_up or self.longpress_fired) else (0.30, 0.30, 0.35)))
             cr.set_line_width(1.5)
             cr.stroke()
-            self._draw_text(cr, txt, px, py, pw, ph, "Noto Sans CJK SC", 44, True, INK_WHITE)
+            self._draw_text(cr, txt, px, py, pw, ph, "Noto Sans CJK SC", 50, True, INK_WHITE)
 
         return True
 
-    # ---- Pure Hit-Test & Touch Handling (ZERO grabs, ZERO deadlocks!) ----
+    # ---- Pure Hit-Test & Touch Handling (ZERO grabs, ZERO XTEST feedback, multi-touch safe!) ----
+    def _is_synthetic_xtest(self, event):
+        try:
+            dev = event.get_source_device()
+            if dev and "xtest" in (dev.get_name() or "").lower():
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _on_touch(self, _w, event):
+        # Handle multi-touch directly & return True so X11 never leaves stuck
+        # implicit pointer grabs or Button1Mask during fast 2/3-finger thumb typing!
+        et = event.type
+        self._last_touch_t = time.monotonic()
+        raw_seq = event.get_event_sequence() if hasattr(event, "get_event_sequence") else getattr(event, "sequence", None)
+        seq = hash(raw_seq) if raw_seq is not None else 0
+        x, y = float(event.x), float(event.y)
+
+        if et == Gdk.EventType.TOUCH_BEGIN:
+            if len(self.touch_seq_map) == 0:
+                self.touch_seq_map[seq] = True
+                self._press_at(x, y)
+            else:
+                # True multi-finger rollover: commit previous key immediately, then press new key!
+                prev_seq = next(iter(self.touch_seq_map.keys()))
+                self.touch_seq_map.pop(prev_seq, None)
+                self._release_at(self.cur_x, self.cur_y)
+                self.touch_seq_map[seq] = True
+                self._press_at(x, y)
+        elif et == Gdk.EventType.TOUCH_UPDATE:
+            if seq in self.touch_seq_map:
+                self._motion_at(x, y)
+        elif et in (Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL):
+            if seq in self.touch_seq_map:
+                self.touch_seq_map.pop(seq, None)
+                if et == Gdk.EventType.TOUCH_END:
+                    self._release_at(x, y)
+                else:
+                    self._cancel_timers()
+                    self.active_item = None
+                    self.cand_dragging = False
+                    self.da.queue_draw()
+        return True
+
     def _hit(self, x, y):
         for it in self.hit_items:
             if it["x"] <= x <= it["x"] + it["w"] and it["y"] <= y <= it["y"] + it["h"]:
@@ -724,10 +775,18 @@ class CanvasKeyboard:
         return None
 
     def _on_press(self, _w, event):
-        if event.button != 1:
+        # Ignore GTK synthesized 2BUTTON_PRESS / 3BUTTON_PRESS, XTEST echoes,
+        # and pointer-emulated echoes when native touch already handled it.
+        if event.button != 1 or event.type != Gdk.EventType.BUTTON_PRESS:
             return True
+        if self._is_synthetic_xtest(event):
+            return True
+        if self.touch_seq_map or (time.monotonic() - self._last_touch_t) < 0.08:
+            return True
+        return self._press_at(event.x, event.y)
+
+    def _press_at(self, x, y):
         self._cancel_timers()
-        x, y = event.x, event.y
         self.down_x, self.down_y = x, y
         self.cur_x, self.cur_y = x, y
         self.swipe_up = False
@@ -749,7 +808,7 @@ class CanvasKeyboard:
 
         if it["kind"] == "bs":
             self._do_backspace()
-            self.repeat_id = GLib.timeout_add(380, self._start_bs_repeat)
+            self.repeat_id = GLib.timeout_add(480, self._start_bs_repeat)
         elif it["kind"] == "alpha" and it.get("sub"):
             sub = it["sub"]
             def _fire_lp():
@@ -759,13 +818,19 @@ class CanvasKeyboard:
                     self._emit_sub(sub)
                     self.da.queue_draw()
                 return False
-            self.longpress_id = GLib.timeout_add(380, _fire_lp)
+            self.longpress_id = GLib.timeout_add(400, _fire_lp)
 
         self.da.queue_draw()
         return True
 
     def _on_motion(self, _w, event):
-        x, y = event.x, event.y
+        if self._is_synthetic_xtest(event):
+            return True
+        if self.touch_seq_map or (time.monotonic() - self._last_touch_t) < 0.08:
+            return True
+        return self._motion_at(event.x, event.y)
+
+    def _motion_at(self, x, y):
         self.cur_x, self.cur_y = x, y
         if self.cand_dragging:
             dx = self.cand_drag_start_x - x
@@ -775,6 +840,10 @@ class CanvasKeyboard:
             self.da.queue_draw()
             return True
         it = self.active_item
+        if it and it["kind"] == "bs" and self.repeat_id is not None:
+            if self._hit(x, y) is not it:
+                self._cancel_timers()
+            return True
         if it and it["kind"] == "alpha" and it.get("sub") and not self.longpress_fired:
             dy = self.down_y - y
             if dy >= 30.0 and not self.swipe_up:
@@ -789,8 +858,14 @@ class CanvasKeyboard:
         return True
 
     def _on_release(self, _w, event):
+        if self._is_synthetic_xtest(event):
+            return True
+        if self.touch_seq_map or (time.monotonic() - self._last_touch_t) < 0.08:
+            return True
+        return self._release_at(event.x, event.y)
+
+    def _release_at(self, x, y):
         self._cancel_timers()
-        x, y = event.x, event.y
 
         if self.cand_dragging:
             self.cand_dragging = False
@@ -929,7 +1004,7 @@ class CanvasKeyboard:
         self.da.queue_draw()
 
     def _start_bs_repeat(self):
-        self.repeat_id = GLib.timeout_add(65, self._do_bs_repeat)
+        self.repeat_id = GLib.timeout_add(95, self._do_bs_repeat)
         return False
 
     def _do_bs_repeat(self):

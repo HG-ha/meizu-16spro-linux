@@ -18,9 +18,9 @@ from gi.repository import Gdk, Gtk
 
 css = b"""
 window { background-color: #0C0C0E; border: 1px solid #26262A; }
-label.title { color: #ECEBE6; font-family: "Noto Sans CJK SC", sans-serif; font-size: 30px; font-weight: 600; }
-label.body { color: #A6A5A0; font-family: "Noto Sans CJK SC", sans-serif; font-size: 22px; }
-button { background-color: #18181B; background-image: none; border: 1px solid #2A2A30; border-radius: 14px; color: #ECEBE6; padding: 14px 22px; font-family: "Noto Sans CJK SC", sans-serif; font-size: 22px; font-weight: 600; box-shadow: none; text-shadow: none; }
+label.title { color: #ECEBE6; font-family: "Noto Sans CJK SC", sans-serif; font-size: 36px; font-weight: 600; }
+label.body { color: #A6A5A0; font-family: "Noto Sans CJK SC", sans-serif; font-size: 26px; }
+button { background-color: #18181B; background-image: none; border: 1px solid #2A2A30; border-radius: 18px; color: #ECEBE6; padding: 18px 26px; font-family: "Noto Sans CJK SC", sans-serif; font-size: 27px; font-weight: 600; box-shadow: none; text-shadow: none; }
 button:hover, button:active { background-color: #242428; }
 """
 prov = Gtk.CssProvider()
@@ -28,13 +28,13 @@ prov.load_from_data(css)
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 win = Gtk.Window(title="Wi-Fi 与网络设置")
-win.set_default_size(860, -1)
+win.set_default_size(940, -1)
 win.set_position(Gtk.WindowPosition.CENTER)
 win.set_resizable(False)
 win.connect("destroy", Gtk.main_quit)
 
-box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-box.set_margin_start(28); box.set_margin_end(28); box.set_margin_top(26); box.set_margin_bottom(24)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+box.set_margin_start(34); box.set_margin_end(34); box.set_margin_top(32); box.set_margin_bottom(30)
 
 t = Gtk.Label(label="Wi-Fi 硬件驱动适配中")
 t.get_style_context().add_class("title")

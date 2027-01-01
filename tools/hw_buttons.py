@@ -104,6 +104,85 @@ def write_volume(val):
     return val
 
 
+_BATT_EMA_PCT = None
+
+
+def read_battery_status():
+    """Read real battery % and charging state from power_supply or PM8150B SPMI ADC."""
+    global _BATT_EMA_PCT
+    for cap_p in sorted(glob.glob("/sys/class/power_supply/*/capacity")):
+        base = os.path.dirname(cap_p)
+        try:
+            with open(cap_p) as f:
+                pct = max(0, min(100, int(f.read().strip())))
+            st = ""
+            st_p = os.path.join(base, "status")
+            if os.path.exists(st_p):
+                with open(st_p) as f:
+                    st = f.read().strip().lower()
+            charging = st in ("charging", "full")
+            return {"pct": pct, "charging": charging, "volts": None}
+        except Exception:
+            continue
+
+    vbat_uv = None
+    usb_uv = None
+    for vp in glob.glob("/sys/bus/iio/devices/iio:device*/in_voltage_vbat_sns_input"):
+        try:
+            with open(vp) as f:
+                vbat_uv = int(f.read().strip())
+            break
+        except Exception:
+            continue
+    for up in glob.glob("/sys/bus/iio/devices/iio:device*/in_voltage_usb_in_v_div_16_input"):
+        try:
+            with open(up) as f:
+                usb_uv = int(f.read().strip())
+            break
+        except Exception:
+            continue
+
+    if vbat_uv is None or not (2500000 <= vbat_uv <= 4650000):
+        return None
+
+    v = vbat_uv / 1000000.0
+    charging = bool(usb_uv is not None and usb_uv >= 4000000)
+    # Compensate ~45 mV rail rise while USB VBUS is charging so resting OCV % is accurate
+    ocv = v - (0.045 if charging else 0.0)
+    curve = (
+        (3.42, 1),
+        (3.55, 5),
+        (3.65, 12),
+        (3.71, 20),
+        (3.76, 32),
+        (3.81, 45),
+        (3.88, 58),
+        (3.97, 72),
+        (4.08, 84),
+        (4.18, 92),
+        (4.30, 100),
+    )
+    if ocv <= curve[0][0]:
+        raw_pct = float(curve[0][1])
+    elif ocv >= curve[-1][0]:
+        raw_pct = 100.0
+    else:
+        raw_pct = 50.0
+        for i in range(len(curve) - 1):
+            v0, p0 = curve[i]
+            v1, p1 = curve[i + 1]
+            if v0 <= ocv <= v1:
+                raw_pct = p0 + (p1 - p0) * ((ocv - v0) / (v1 - v0))
+                break
+
+    if _BATT_EMA_PCT is None:
+        _BATT_EMA_PCT = raw_pct
+    else:
+        _BATT_EMA_PCT = _BATT_EMA_PCT * 0.75 + raw_pct * 0.25
+    pct = max(1, min(100, int(_BATT_EMA_PCT + 0.5)))
+    return {"pct": pct, "charging": charging, "volts": v}
+
+
 def read_telemetry():
     # Live honest telemetry (never fakes missing sensors)
     ram_txt = "--"
@@ -144,31 +223,14 @@ def read_telemetry():
         except Exception:
             continue
 
-    batt_txt = None
-    vbat_uv = None
-    usb_uv = None
-    for vp in glob.glob("/sys/bus/iio/devices/iio:device*/in_voltage_vbat_sns_input"):
-        try:
-            with open(vp) as f:
-                vbat_uv = int(f.read().strip())
-            break
-        except Exception:
-            continue
-    for up in glob.glob("/sys/bus/iio/devices/iio:device*/in_voltage_usb_in_v_div_16_input"):
-        try:
-            with open(up) as f:
-                usb_uv = int(f.read().strip())
-            break
-        except Exception:
-            continue
-    if vbat_uv is not None and 2500000 <= vbat_uv <= 4600000:
-        v = vbat_uv / 1000000.0
-        tag = "⚡" if (usb_uv is not None and usb_uv >= 4000000) else "电池"
-        batt_txt = f"{tag} {v:.2f}V"
-
     items = [ram_txt, up_txt]
-    if batt_txt:
-        items.append(batt_txt)
+    bst = read_battery_status()
+    if bst is not None:
+        tag = "⚡" if bst["charging"] else "电量"
+        if bst["volts"] is not None:
+            items.append(f"{tag} {bst['pct']}% ({bst['volts']:.2f}V)")
+        else:
+            items.append(f"{tag} {bst['pct']}%")
     if temp_txt:
         items.append(f"温度 {temp_txt}")
     return items
@@ -205,48 +267,48 @@ def run_ui():
     label.hud-text {
         color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 26px;
+        font-size: 32px;
         font-weight: 600;
     }
     label.sheet-brand {
         color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 32px;
+        font-size: 40px;
         font-weight: 600;
         letter-spacing: 0.8px;
     }
     label.sheet-meta {
         color: #787772;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 16px;
+        font-size: 20px;
         letter-spacing: 1.4px;
     }
     label.chip {
         background-color: #151518;
         border: 1px solid #232327;
-        border-radius: 12px;
+        border-radius: 14px;
         color: #B4B3AE;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 18px;
-        padding: 6px 14px;
+        font-size: 22px;
+        padding: 8px 16px;
     }
     label.tile-title {
         color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 24px;
+        font-size: 31px;
         font-weight: 600;
     }
     label.tile-sub {
         color: #84837E;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 17px;
+        font-size: 21px;
     }
     button.tile {
         background-color: #141417;
         background-image: none;
         border: 1px solid #232327;
-        border-radius: 18px;
-        padding: 20px 14px 18px 14px;
+        border-radius: 22px;
+        padding: 24px 16px 22px 16px;
         box-shadow: none;
         text-shadow: none;
     }
@@ -262,12 +324,12 @@ def run_ui():
         background-color: #141417;
         background-image: none;
         border: 1px solid #232327;
-        border-radius: 16px;
+        border-radius: 20px;
         color: #ECEBE6;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 24px;
+        font-size: 29px;
         font-weight: 600;
-        padding: 18px 22px;
+        padding: 22px 24px;
         box-shadow: none;
         text-shadow: none;
     }
@@ -279,12 +341,12 @@ def run_ui():
         background-color: #09090B;
         background-image: none;
         border: 1px solid #1D1D21;
-        border-radius: 16px;
+        border-radius: 20px;
         color: #8C8B86;
         font-family: "Noto Sans CJK SC", sans-serif;
-        font-size: 24px;
+        font-size: 29px;
         font-weight: 600;
-        padding: 16px 22px;
+        padding: 20px 24px;
         box-shadow: none;
         text-shadow: none;
     }
@@ -325,28 +387,28 @@ def run_ui():
 
     def make_vector_icon(kind, color_rgb, bg_rgb):
         da = Gtk.DrawingArea()
-        da.set_size_request(56, 56)
+        da.set_size_request(78, 78)
 
         def on_draw(_w, cr):
             cr.set_antialias(cairo.ANTIALIAS_BEST)
-            cx, cy = 28.0, 28.0
+            cx, cy = 39.0, 39.0
             # Soft tinted circular medallion
             cr.set_source_rgba(*bg_rgb, 0.95)
-            cr.arc(cx, cy, 24.0, 0, 2 * math.pi)
+            cr.arc(cx, cy, 33.5, 0, 2 * math.pi)
             cr.fill()
-            cr.set_source_rgba(*color_rgb, 0.12)
-            cr.set_line_width(1.9)
-            cr.arc(cx, cy, 24.0, 0, 2 * math.pi)
+            cr.set_source_rgba(*color_rgb, 0.14)
+            cr.set_line_width(2.2)
+            cr.arc(cx, cy, 33.5, 0, 2 * math.pi)
             cr.stroke()
 
             cr.set_source_rgba(*color_rgb, 1.0)
-            cr.set_line_width(2.2)
+            cr.set_line_width(2.7)
             cr.set_line_cap(cairo.LINE_CAP_ROUND)
             cr.set_line_join(cairo.LINE_JOIN_ROUND)
 
             if kind == "osk":
                 # Clean rounded keyboard outline + key dots
-                x0, y0, w, h, r = cx - 12, cy - 8, 24, 16, 3.0
+                x0, y0, w, h, r = cx - 16.5, cy - 11.0, 33.0, 22.0, 4.2
                 cr.new_sub_path()
                 cr.arc(x0 + w - r, y0 + r, r, -math.pi / 2, 0)
                 cr.arc(x0 + w - r, y0 + h - r, r, 0, math.pi / 2)
@@ -354,35 +416,35 @@ def run_ui():
                 cr.arc(x0 + r, y0 + r, r, math.pi, 3 * math.pi / 2)
                 cr.close_path()
                 cr.stroke()
-                for kx in (-7, -2.5, 2.5, 7):
-                    cr.move_to(cx + kx, cy - 2.5)
-                    cr.line_to(cx + kx, cy - 2.5)
+                for kx in (-9.6, -3.4, 3.4, 9.6):
+                    cr.move_to(cx + kx, cy - 3.4)
+                    cr.line_to(cx + kx, cy - 3.4)
                 cr.stroke()
-                cr.move_to(cx - 6.5, cy + 3.0)
-                cr.line_to(cx + 6.5, cy + 3.0)
+                cr.move_to(cx - 9.0, cy + 4.2)
+                cr.line_to(cx + 9.0, cy + 4.2)
                 cr.stroke()
             elif kind == "sleep":
                 # Crisp crescent moon
-                cr.arc(cx + 1.5, cy, 9.5, math.radians(52), math.radians(312))
-                cr.arc_negative(cx + 5.8, cy - 2.2, 7.6, math.radians(280), math.radians(82))
+                cr.arc(cx + 2.0, cy, 13.2, math.radians(52), math.radians(312))
+                cr.arc_negative(cx + 8.0, cy - 3.0, 10.5, math.radians(280), math.radians(82))
                 cr.close_path()
                 cr.stroke()
             elif kind == "reboot":
                 # Circular arrow
-                cr.arc(cx, cy, 9.5, math.radians(-55), math.radians(235))
+                cr.arc(cx, cy, 13.2, math.radians(-55), math.radians(235))
                 cr.stroke()
-                ax = cx + 9.5 * math.cos(math.radians(-55))
-                ay = cy + 9.5 * math.sin(math.radians(-55))
-                cr.move_to(ax - 5.2, ay - 0.8)
-                cr.line_to(ax + 0.5, ay + 1.0)
-                cr.line_to(ax - 0.8, ay - 4.8)
+                ax = cx + 13.2 * math.cos(math.radians(-55))
+                ay = cy + 13.2 * math.sin(math.radians(-55))
+                cr.move_to(ax - 7.2, ay - 1.1)
+                cr.line_to(ax + 0.7, ay + 1.4)
+                cr.line_to(ax - 1.1, ay - 6.6)
                 cr.stroke()
             elif kind == "power":
                 # Classic hardware power glyph
-                cr.arc(cx, cy + 1.0, 9.5, math.radians(-52), math.radians(232))
+                cr.arc(cx, cy + 1.4, 13.2, math.radians(-52), math.radians(232))
                 cr.stroke()
-                cr.move_to(cx, cy - 11.0)
-                cr.line_to(cx, cy - 0.5)
+                cr.move_to(cx, cy - 15.2)
+                cr.line_to(cx, cy - 0.7)
                 cr.stroke()
             return False
 
@@ -406,7 +468,7 @@ def run_ui():
     tlabel = Gtk.Label(label="")
     tlabel.get_style_context().add_class("hud-text")
     tbar = Gtk.ProgressBar()
-    tbar.set_size_request(320, 10)
+    tbar.set_size_request(380, 12)
     tbox.pack_start(tlabel, False, False, 0)
     tbox.pack_start(tbar, False, False, 0)
     toast.add(tbox)
@@ -428,7 +490,7 @@ def run_ui():
             tbar.hide()
         w, _ = toast.get_size()
         sw = screen.get_width() if screen is not None else 1080
-        toast.move((sw - max(w, 380)) // 2, 100)
+        toast.move((sw - max(w, 460)) // 2, 118)
         if state["toast_timer"] is not None:
             GLib.source_remove(state["toast_timer"])
         state["toast_timer"] = GLib.timeout_add(1600, hide_toast)
@@ -555,13 +617,13 @@ def run_ui():
         win.set_keep_above(True)
         win.set_skip_taskbar_hint(True)
         win.set_position(Gtk.WindowPosition.CENTER)
-        win.set_size_request(860, -1)
+        win.set_size_request(948, -1)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        root.set_margin_start(32)
-        root.set_margin_end(32)
-        root.set_margin_top(28)
-        root.set_margin_bottom(28)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root.set_margin_start(36)
+        root.set_margin_end(36)
+        root.set_margin_top(32)
+        root.set_margin_bottom(32)
 
         # Header
         hdr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -750,6 +812,109 @@ def run_ui():
                             continue
                         pressed.discard(code)
                         on_key(code)
+
+    # Live top-right status bar battery indicator (Cairo battery tray glyph + %% next to clock)
+    batt_tray = {"icon": None, "last_sig": None, "last_fmt": None}
+    try:
+        si = Gtk.StatusIcon()
+        si.set_title("m1973-battery")
+        si.connect("activate", lambda *_: toggle_power_menu())
+        batt_tray["icon"] = si
+    except Exception:
+        pass
+
+    def draw_battery_pixbuf(pct, charging):
+        sz = 48
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sz, sz)
+        cr = cairo.Context(surf)
+        cr.set_antialias(cairo.ANTIALIAS_BEST)
+        # Pure OLED #000000 background so non-composited XEmbed tray never shows gray box
+        cr.set_source_rgb(0.0, 0.0, 0.0)
+        cr.paint()
+
+        low = pct <= 15 and not charging
+        rim_col = (0.784, 0.294, 0.192) if low else (0.925, 0.922, 0.902)
+        fill_col = (0.498, 0.659, 0.525) if charging else rim_col
+
+        bx, by, bw, bh, br = 4.0, 13.0, 35.0, 22.0, 4.5
+        cr.new_sub_path()
+        cr.arc(bx + bw - br, by + br, br, -math.pi / 2, 0)
+        cr.arc(bx + bw - br, by + bh - br, br, 0, math.pi / 2)
+        cr.arc(bx + br, by + bh - br, br, math.pi / 2, math.pi)
+        cr.arc(bx + br, by + br, br, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+        cr.set_source_rgb(*rim_col)
+        cr.set_line_width(2.5)
+        cr.stroke()
+
+        # Positive terminal nub
+        cr.set_source_rgb(*rim_col)
+        cr.rectangle(41.2, 19.0, 3.2, 10.0)
+        cr.fill()
+
+        # Proportional inner charge bar
+        fw = max(2.5, 26.6 * (pct / 100.0))
+        cr.set_source_rgb(*fill_col)
+        cr.rectangle(8.2, 17.2, fw, 13.6)
+        cr.fill()
+
+        if charging:
+            # Crisp high-contrast charging bolt
+            cr.set_source_rgb(0.0, 0.0, 0.0)
+            cr.set_line_width(4.2)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            cr.move_to(23.5, 14.5)
+            cr.line_to(17.5, 24.5)
+            cr.line_to(23.0, 24.5)
+            cr.line_to(19.5, 33.5)
+            cr.stroke_preserve()
+            cr.set_source_rgb(1.0, 1.0, 1.0)
+            cr.set_line_width(2.0)
+            cr.stroke()
+
+        return Gdk.pixbuf_get_from_surface(surf, 0, 0, sz, sz)
+
+    def update_top_battery():
+        bst = read_battery_status()
+        if bst is None:
+            return True
+        pct = bst["pct"]
+        chg = bst["charging"]
+        sig = (pct // 2, chg)
+        if batt_tray["icon"] is not None and batt_tray["last_sig"] != sig:
+            try:
+                pb = draw_battery_pixbuf(pct, chg)
+                if pb is not None:
+                    batt_tray["icon"].set_from_pixbuf(pb)
+                    batt_tray["icon"].set_visible(True)
+                    batt_tray["last_sig"] = sig
+            except Exception:
+                pass
+        fmt = f"{pct}%%   %H:%M"
+        inject_dbus_env()
+        cur_fmt = ""
+        try:
+            cur_fmt = subprocess.check_output(
+                ["xfconf-query", "-c", "xfce4-panel", "-p", "/plugins/plugin-8/digital-time-format"],
+                text=True, stderr=subprocess.DEVNULL,
+            ).strip()
+        except Exception:
+            pass
+        if batt_tray["last_fmt"] != fmt or cur_fmt != fmt:
+            try:
+                rc = subprocess.call(
+                    ["xfconf-query", "-c", "xfce4-panel", "-p", "/plugins/plugin-8/digital-time-format", "-s", fmt],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if rc == 0:
+                    batt_tray["last_fmt"] = fmt
+            except Exception:
+                pass
+        return True
+
+    GLib.timeout_add(800, lambda: (update_top_battery(), False)[1])
+    GLib.timeout_add_seconds(20, update_top_battery)
 
     # Allow Dock power button to open the same sleek 2x2 OLED Control Sheet via SIGUSR1
     import signal
