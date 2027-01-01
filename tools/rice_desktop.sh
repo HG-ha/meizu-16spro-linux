@@ -22,10 +22,50 @@ if [ -z "$CUR_HOST" ] || [ "$CUR_HOST" = "(none)" ] || [ "$CUR_HOST" = "localhos
     hostname "$OS_HOST" 2>/dev/null || true
 fi
 
+MODE="${1:-all}"
 XPID=$(pidof xfce4-session 2>/dev/null | awk '{print $1}')
 if [ -n "$XPID" ] && [ -r "/proc/$XPID/environ" ]; then
     BUS=$(tr '\0' '\n' < "/proc/$XPID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1 | cut -d= -f2-)
     [ -n "$BUS" ] && export DBUS_SESSION_BUS_ADDRESS="$BUS"
+fi
+
+set_xfconf_int() {
+    local ch="$1" prop="$2" val="$3"
+    xfconf-query -c "$ch" -p "$prop" -s "$val" -n -t int 2>/dev/null || \
+        xfconf-query -c "$ch" -p "$prop" -s "$val" -t uint 2>/dev/null || true
+}
+
+set_xfconf_uint() {
+    local ch="$1" prop="$2" val="$3"
+    xfconf-query -c "$ch" -p "$prop" -s "$val" -n -t uint 2>/dev/null || \
+        xfconf-query -c "$ch" -p "$prop" -s "$val" -t int 2>/dev/null || true
+}
+
+if [ "$MODE" = "--post" ]; then
+    # Post-session launcher only (panel/wm/desktop already started with preseeded XML!)
+    if ! pgrep -x xfce4-terminal >/dev/null 2>&1; then
+        xfce4-terminal --working-directory=/root --default-working-directory=/root --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=56x23+36+122 -e "/bin/bash -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec /bin/bash -i'" >/dev/null 2>&1 &
+    fi
+    if ls /sys/class/net/wl* >/dev/null 2>&1; then
+        if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
+            nohup nm-applet >/tmp/nm-applet.log 2>&1 &
+        fi
+    else
+        pkill -x nm-applet 2>/dev/null || true
+    fi
+    if command -v bluetoothctl >/dev/null 2>&1 && bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
+        if command -v blueman-applet >/dev/null 2>&1 && ! pgrep -x blueman-applet >/dev/null 2>&1; then
+            nohup blueman-applet >/tmp/blueman-applet.log 2>&1 &
+        fi
+    else
+        pkill -x blueman-applet 2>/dev/null || true
+        pkill -x blueman-tray 2>/dev/null || true
+    fi
+    if [ -x /usr/lib/xfce4/notifyd/xfce4-notifyd ] && ! pgrep -x xfce4-notifyd >/dev/null 2>&1; then
+        nohup /usr/lib/xfce4/notifyd/xfce4-notifyd >/tmp/notifyd.log 2>&1 &
+    fi
+    echo "RICE_POST_OK"
+    exit 0
 fi
 
 # 1. Custom system branding & restrained monochrome graphite fastfetch config (no rainbow dots!)
@@ -901,6 +941,305 @@ cat >/root/.config/fontconfig/fonts.conf <<'FONTCFG'
 FONTCFG
 fc-cache -f >/dev/null 2>&1 || true
 
+# 5.5. Preseed XFCE4 XML configs directly (used by --preseed BEFORE startxfce4 so panel-1/panel-2
+#      render at exact 96px/128px OLED dark styling on frame 1 — zero 26px/48px flicker or pkill race!)
+if [ "$MODE" = "--preseed" ]; then
+    XML_DIR=/root/.config/xfce4/xfconf/xfce-perchannel-xml
+    mkdir -p "$XML_DIR" \
+             /root/.config/xfce4/panel/launcher-13 \
+             /root/.config/xfce4/panel/launcher-14 \
+             /root/.config/xfce4/panel/launcher-15 \
+             /root/.config/xfce4/panel/launcher-19 \
+             /root/.config/xfce4/panel/launcher-20 \
+             /root/.config/xfce4/terminal \
+             /root/.local/share/applications
+
+    if [ ! -x /usr/local/bin/chrome ]; then
+        for dead in chromium.desktop xfce4-web-browser.desktop m1973-chrome.desktop; do
+            printf '[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nHidden=true\n' > "/root/.local/share/applications/$dead"
+        done
+    fi
+    if [ ! -x /usr/bin/thunderbird ] && [ ! -x /usr/bin/claws-mail ]; then
+        printf '[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nHidden=true\n' > /root/.local/share/applications/xfce4-mail-reader.desktop
+    fi
+
+    cat >/root/.config/xfce4/panel/launcher-13/m1973-terminal.desktop <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=终端
+Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --command="/bin/bash -l"
+Path=/root
+Icon=/usr/share/icons/meizu-ink/terminal.svg
+Terminal=false
+EOF
+    [ -f /usr/share/applications/xfce4-terminal.desktop ] && sed -i 's|^Exec=xfce4-terminal.*|Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --command="/bin/bash -l"|' /usr/share/applications/xfce4-terminal.desktop 2>/dev/null || true
+
+    cat >/root/.config/xfce4/panel/launcher-14/m1973-files.desktop <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=文件
+Exec=thunar
+Icon=/usr/share/icons/meizu-ink/files.svg
+Terminal=false
+EOF
+    cat >/root/.config/xfce4/panel/launcher-15/m1973-chrome.desktop <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=浏览器
+Exec=/usr/local/bin/chrome %U
+Icon=/usr/share/icons/meizu-ink/browser.svg
+Terminal=false
+EOF
+    cat >/root/.config/xfce4/panel/launcher-19/m1973-keyboard.desktop <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=触控键盘
+Exec=/usr/local/bin/toggle_osk.sh
+Icon=/usr/share/icons/meizu-ink/keyboard.svg
+Terminal=false
+EOF
+    cat >/root/.config/xfce4/panel/launcher-20/m1973-power.desktop <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=电源菜单
+Exec=sh -c 'pkill -USR1 -f /usr/local/bin/hw_buttons.py || exec xfce4-session-logout'
+Icon=/usr/share/icons/meizu-ink/power.svg
+Terminal=false
+EOF
+
+    cat >/root/.config/xfce4/terminal/terminalrc <<'TERM'
+[Configuration]
+ColorForeground=#E6E5E0
+ColorBackground=#0B0B0C
+ColorCursor=#C84B31
+ColorPalette=#1C1C1F;#C85A48;#7FA886;#C9A563;#7B95B2;#A68BB3;#7AA8A6;#CBCAC4;#52524E;#DF7665;#9BC2A1;#DFBE80;#99B2CC;#C0A8CC;#98C2C0;#ECEBE6
+FontName=DejaVu Sans Mono 8
+BackgroundMode=TERMINAL_BACKGROUND_SOLID
+ScrollingBar=TERMINAL_SCROLLBAR_NONE
+MiscMenubarDefault=FALSE
+MiscBordersDefault=TRUE
+MiscResizeOnZoom=FALSE
+MiscMouseWheelZoom=TRUE
+MiscRewrapOnResize=TRUE
+UseDefaultWorkingDir=TRUE
+DefaultWorkingDir=/root
+CommandLoginShell=TRUE
+TERM
+
+    CHROME_XML=""
+    [ -x /usr/local/bin/chrome ] && CHROME_XML='        <value type="int" value="15"/>'
+
+    cat >"$XML_DIR/xfce4-panel.xml" <<XMLPANEL
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-panel" version="1.0">
+  <property name="configver" type="int" value="2"/>
+  <property name="panels" type="array">
+    <value type="int" value="1"/>
+    <value type="int" value="2"/>
+    <property name="dark-mode" type="bool" value="true"/>
+    <property name="panel-1" type="empty">
+      <property name="mode" type="uint" value="0"/>
+      <property name="position" type="string" value="p=6;x=0;y=0"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="96"/>
+      <property name="nrows" type="uint" value="1"/>
+      <property name="length" type="uint" value="100"/>
+      <property name="length-adjust" type="bool" value="false"/>
+      <property name="autohide-behavior" type="uint" value="0"/>
+      <property name="background-style" type="uint" value="0"/>
+      <property name="icon-size" type="uint" value="44"/>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="1"/>
+        <value type="int" value="2"/>
+        <value type="int" value="3"/>
+        <value type="int" value="6"/>
+        <value type="int" value="8"/>
+      </property>
+    </property>
+    <property name="panel-2" type="empty">
+      <property name="mode" type="uint" value="0"/>
+      <property name="position" type="string" value="p=8;x=0;y=0"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="128"/>
+      <property name="nrows" type="uint" value="1"/>
+      <property name="length" type="uint" value="100"/>
+      <property name="length-adjust" type="bool" value="false"/>
+      <property name="autohide-behavior" type="uint" value="0"/>
+      <property name="background-style" type="uint" value="0"/>
+      <property name="icon-size" type="uint" value="64"/>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="21"/>
+        <value type="int" value="13"/>
+        <value type="int" value="14"/>
+${CHROME_XML}
+        <value type="int" value="23"/>
+        <value type="int" value="19"/>
+        <value type="int" value="20"/>
+        <value type="int" value="22"/>
+      </property>
+    </property>
+  </property>
+  <property name="plugins" type="empty">
+    <property name="plugin-1" type="string" value="applicationsmenu">
+      <property name="button-title" type="string" value=" 应用"/>
+      <property name="show-button-title" type="bool" value="true"/>
+      <property name="button-icon" type="string" value="/usr/share/icons/meizu-ink/apps.svg"/>
+    </property>
+    <property name="plugin-2" type="string" value="tasklist">
+      <property name="flat-buttons" type="bool" value="false"/>
+      <property name="show-handle" type="bool" value="false"/>
+      <property name="grouping" type="uint" value="1"/>
+      <property name="show-labels" type="bool" value="false"/>
+    </property>
+    <property name="plugin-3" type="string" value="separator">
+      <property name="expand" type="bool" value="true"/>
+      <property name="style" type="uint" value="0"/>
+    </property>
+    <property name="plugin-6" type="string" value="systray">
+      <property name="symbolic-icons" type="bool" value="false"/>
+      <property name="square-icons" type="bool" value="true"/>
+      <property name="icon-size" type="int" value="38"/>
+    </property>
+    <property name="plugin-8" type="string" value="clock">
+      <property name="mode" type="uint" value="2"/>
+      <property name="digital-time-format" type="string" value="%H:%M"/>
+      <property name="digital-layout" type="uint" value="3"/>
+      <property name="digital-time-font" type="string" value="Noto Sans CJK SC Bold 10"/>
+    </property>
+    <property name="plugin-13" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="m1973-terminal.desktop"/></property>
+    </property>
+    <property name="plugin-14" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="m1973-files.desktop"/></property>
+    </property>
+    <property name="plugin-15" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="m1973-chrome.desktop"/></property>
+    </property>
+    <property name="plugin-19" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="m1973-keyboard.desktop"/></property>
+    </property>
+    <property name="plugin-20" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="m1973-power.desktop"/></property>
+    </property>
+    <property name="plugin-21" type="string" value="separator">
+      <property name="expand" type="bool" value="true"/>
+      <property name="style" type="uint" value="0"/>
+    </property>
+    <property name="plugin-22" type="string" value="separator">
+      <property name="expand" type="bool" value="true"/>
+      <property name="style" type="uint" value="0"/>
+    </property>
+    <property name="plugin-23" type="string" value="separator">
+      <property name="expand" type="bool" value="false"/>
+      <property name="style" type="uint" value="1"/>
+    </property>
+  </property>
+</channel>
+XMLPANEL
+
+    cat >"$XML_DIR/xfwm4.xml" <<'XMLWM'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfwm4" version="1.0">
+  <property name="general" type="empty">
+    <property name="theme" type="string" value="Meizu-OLED-Dark"/>
+    <property name="title_font" type="string" value="Noto Sans CJK SC Bold 9.5"/>
+    <property name="button_layout" type="string" value="|HMC"/>
+    <property name="use_compositing" type="bool" value="false"/>
+    <property name="placement_ratio" type="int" value="100"/>
+    <property name="margin_top" type="int" value="108"/>
+    <property name="margin_bottom" type="int" value="140"/>
+    <property name="margin_left" type="int" value="24"/>
+    <property name="margin_right" type="int" value="24"/>
+  </property>
+</channel>
+XMLWM
+
+    cat >"$XML_DIR/xsettings.xml" <<'XMLXS'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xsettings" version="1.0">
+  <property name="Gdk" type="empty">
+    <property name="WindowScalingFactor" type="int" value="1"/>
+  </property>
+  <property name="Xft" type="empty">
+    <property name="DPI" type="int" value="256"/>
+    <property name="Antialias" type="int" value="1"/>
+    <property name="HintStyle" type="string" value="hintslight"/>
+    <property name="RGBA" type="string" value="none"/>
+  </property>
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Meizu-OLED-Dark"/>
+    <property name="DoubleClickTime" type="int" value="450"/>
+    <property name="DoubleClickDistance" type="int" value="36"/>
+    <property name="DndDragThreshold" type="int" value="20"/>
+  </property>
+  <property name="Gtk" type="empty">
+    <property name="FontName" type="string" value="Noto Sans CJK SC 10"/>
+    <property name="IconSizes" type="string" value="gtk-menu=32,32:gtk-small-toolbar=36,36:gtk-large-toolbar=48,48:gtk-button=36,36:gtk-dnd=64,64:gtk-dialog=64,64"/>
+    <property name="EnableAccessibility" type="bool" value="true"/>
+  </property>
+</channel>
+XMLXS
+
+    cat >"$XML_DIR/xfce4-desktop.xml" <<XMLDESK
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-desktop" version="1.0">
+  <property name="desktop-icons" type="empty">
+    <property name="style" type="int" value="0"/>
+  </property>
+  <property name="backdrop" type="empty">
+    <property name="single-workspace-mode" type="bool" value="true"/>
+    <property name="single-workspace-number" type="int" value="0"/>
+    <property name="screen0" type="empty">
+      <property name="monitor0" type="empty"><property name="workspace0" type="empty"><property name="last-image" type="string" value="${WALLPAPER_PATH}"/><property name="image-style" type="int" value="5"/><property name="color-style" type="int" value="0"/></property></property>
+      <property name="monitorDSI-1" type="empty"><property name="workspace0" type="empty"><property name="last-image" type="string" value="${WALLPAPER_PATH}"/><property name="image-style" type="int" value="5"/><property name="color-style" type="int" value="0"/></property></property>
+      <property name="monitorNone-1" type="empty"><property name="workspace0" type="empty"><property name="last-image" type="string" value="${WALLPAPER_PATH}"/><property name="image-style" type="int" value="5"/><property name="color-style" type="int" value="0"/></property></property>
+      <property name="monitorNone" type="empty"><property name="workspace0" type="empty"><property name="last-image" type="string" value="${WALLPAPER_PATH}"/><property name="image-style" type="int" value="5"/><property name="color-style" type="int" value="0"/></property></property>
+      <property name="monitordefault" type="empty"><property name="workspace0" type="empty"><property name="last-image" type="string" value="${WALLPAPER_PATH}"/><property name="image-style" type="int" value="5"/><property name="color-style" type="int" value="0"/></property></property>
+      <property name="monitorFBDev" type="empty"><property name="workspace0" type="empty"><property name="last-image" type="string" value="${WALLPAPER_PATH}"/><property name="image-style" type="int" value="5"/><property name="color-style" type="int" value="0"/></property></property>
+    </property>
+  </property>
+</channel>
+XMLDESK
+
+    cat >"$XML_DIR/thunar.xml" <<'XMLTH'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="thunar" version="1.0">
+  <property name="misc-single-click" type="bool" value="true"/>
+  <property name="misc-single-click-timeout" type="uint" value="0"/>
+  <property name="misc-show-root-warning" type="bool" value="false"/>
+  <property name="last-menubar-visible" type="bool" value="false"/>
+  <property name="misc-remember-geometry" type="bool" value="true"/>
+  <property name="last-window-width" type="int" value="992"/>
+  <property name="last-window-height" type="int" value="1420"/>
+  <property name="last-window-maximized" type="bool" value="false"/>
+  <property name="last-separator-position" type="int" value="250"/>
+  <property name="last-icon-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_200_PERCENT"/>
+  <property name="last-details-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_150_PERCENT"/>
+  <property name="shortcuts-icon-size" type="string" value="THUNAR_ICON_SIZE_48"/>
+  <property name="tree-icon-size" type="string" value="THUNAR_ICON_SIZE_32"/>
+</channel>
+XMLTH
+
+    cat >"$XML_DIR/xfce4-power-manager.xml" <<'XMLPM'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-power-manager" version="1.0">
+  <property name="xfce4-power-manager" type="empty">
+    <property name="power-button-action" type="uint" value="3"/>
+    <property name="inactivity-on-ac" type="uint" value="0"/>
+    <property name="inactivity-on-battery" type="uint" value="0"/>
+    <property name="dpms-enabled" type="bool" value="false"/>
+  </property>
+</channel>
+XMLPM
+    echo "RICE_PRESEED_OK"
+    exit 0
+fi
+
 xfconf-query -c xsettings -p /Gdk/WindowScalingFactor -n -t int -s 1
 xfconf-query -c xsettings -p /Xft/DPI -n -t int -s 256
 xfconf-query -c xsettings -p /Xft/Antialias -n -t int -s 1
@@ -958,53 +1297,56 @@ if [ ! -x /usr/bin/thunderbird ] && [ ! -x /usr/bin/claws-mail ]; then
 fi
 
 # 6. Top bar: frameless OLED typography (∷ 应用 | grouped tasklist | spacer | symbolic tray | clock)
-pkill xfce4-panel 2>/dev/null || true
-sleep 0.5
+pkill -x xfce4-panel 2>/dev/null || true
+for _ in $(seq 1 15); do
+    pgrep -x xfce4-panel >/dev/null 2>&1 || break
+    sleep 0.15
+done
 xfconf-query -c xfce4-panel -p /panels/dark-mode -n -t bool -s true
-xfconf-query -c xfce4-panel -p /panels/panel-1/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 96 -n -t int 2>/dev/null || xfconf-query -c xfce4-panel -p /panels/panel-1/size -s 96 -t uint
-xfconf-query -c xfce4-panel -p /panels/panel-1/nrows -n -t int -s 1
-xfconf-query -c xfce4-panel -p /panels/panel-1/length -n -t int -s 100
+set_xfconf_uint xfce4-panel /panels/panel-1/mode 0
+set_xfconf_uint xfce4-panel /panels/panel-1/size 96
+set_xfconf_uint xfce4-panel /panels/panel-1/nrows 1
+set_xfconf_uint xfce4-panel /panels/panel-1/length 100
 xfconf-query -c xfce4-panel -p /panels/panel-1/length-adjust -n -t bool -s false
-xfconf-query -c xfce4-panel -p /panels/panel-1/autohide-behavior -n -t int -s 0
+set_xfconf_uint xfce4-panel /panels/panel-1/autohide-behavior 0
 xfconf-query -c xfce4-panel -p /panels/panel-1/position -n -t string -s "p=6;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-1/position-locked -n -t bool -s true
-xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -s 44 -n -t int 2>/dev/null || xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -s 44 -t uint
+set_xfconf_uint xfce4-panel /panels/panel-1/background-style 0
+set_xfconf_uint xfce4-panel /panels/panel-1/icon-size 44
 
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -n -t string -s " 应用"
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -n -t bool -s true
 xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-icon -n -t string -s "/usr/share/icons/meizu-ink/apps.svg"
 xfconf-query -c xfce4-panel -p /plugins/plugin-2/flat-buttons -n -t bool -s false
 xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-handle -n -t bool -s false
-xfconf-query -c xfce4-panel -p /plugins/plugin-2/grouping -n -t uint -s 1
+set_xfconf_uint xfce4-panel /plugins/plugin-2/grouping 1
 xfconf-query -c xfce4-panel -p /plugins/plugin-2/show-labels -n -t bool -s false
 xfconf-query -c xfce4-panel -p /plugins/plugin-3 -n -t string -s "separator"
 xfconf-query -c xfce4-panel -p /plugins/plugin-3/expand -n -t bool -s true
-xfconf-query -c xfce4-panel -p /plugins/plugin-3/style -n -t uint -s 0
+set_xfconf_uint xfce4-panel /plugins/plugin-3/style 0
 xfconf-query -c xfce4-panel -p /plugins/plugin-6/symbolic-icons -n -t bool -s false 2>/dev/null || true
 xfconf-query -c xfce4-panel -p /plugins/plugin-6/square-icons -n -t bool -s true 2>/dev/null || true
-xfconf-query -c xfce4-panel -p /plugins/plugin-6/icon-size -n -t int -s 38 2>/dev/null || true
-xfconf-query -c xfce4-panel -p /plugins/plugin-8/mode -n -t uint -s 2
+set_xfconf_int xfce4-panel /plugins/plugin-6/icon-size 38
+set_xfconf_uint xfce4-panel /plugins/plugin-8/mode 2
 CUR_TFMT=$(xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-format 2>/dev/null || true)
 [ -n "$CUR_TFMT" ] || xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-format -n -t string -s "%H:%M"
-xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-layout -n -t uint -s 3
+set_xfconf_uint xfce4-panel /plugins/plugin-8/digital-layout 3
 xfconf-query -c xfce4-panel -p /plugins/plugin-8/digital-time-font -n -t string -s "Noto Sans CJK SC Bold 10"
 xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a \
     -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 6 -t int -s 8
 
 # 7. Bottom Dock: bold 64px monochrome icons inside 180x102 matte-graphite tactile cards (128px max XFCE panel height!)
 #    [ 终端 · 文件 (· 浏览器) ] │ [ 键盘 · 电源 ]
-xfconf-query -c xfce4-panel -p /panels/panel-2/mode -n -t uint -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/size -s 128 -n -t int 2>/dev/null || xfconf-query -c xfce4-panel -p /panels/panel-2/size -s 128 -t uint
-xfconf-query -c xfce4-panel -p /panels/panel-2/nrows -n -t int -s 1
-xfconf-query -c xfce4-panel -p /panels/panel-2/length -n -t int -s 100
+set_xfconf_uint xfce4-panel /panels/panel-2/mode 0
+set_xfconf_uint xfce4-panel /panels/panel-2/size 128
+set_xfconf_uint xfce4-panel /panels/panel-2/nrows 1
+set_xfconf_uint xfce4-panel /panels/panel-2/length 100
 xfconf-query -c xfce4-panel -p /panels/panel-2/length-adjust -n -t bool -s false
-xfconf-query -c xfce4-panel -p /panels/panel-2/autohide-behavior -n -t int -s 0
+set_xfconf_uint xfce4-panel /panels/panel-2/autohide-behavior 0
 xfconf-query -c xfce4-panel -p /panels/panel-2/position -n -t string -s "p=8;x=0;y=0"
 xfconf-query -c xfce4-panel -p /panels/panel-2/position-locked -n -t bool -s true
-xfconf-query -c xfce4-panel -p /panels/panel-2/background-style -n -t int -s 0
-xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -s 64 -n -t int 2>/dev/null || xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -s 64 -t uint
+set_xfconf_uint xfce4-panel /panels/panel-2/background-style 0
+set_xfconf_uint xfce4-panel /panels/panel-2/icon-size 64
 
 mkdir -p /root/.config/xfce4/panel/launcher-13 \
          /root/.config/xfce4/panel/launcher-14 \

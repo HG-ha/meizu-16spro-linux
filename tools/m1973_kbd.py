@@ -71,6 +71,28 @@ ROW2 = [("a", "@"), ("s", "#"), ("d", "$"), ("f", "%"), ("g", "&"),
         ("h", "-"), ("j", "/"), ("k", "("), ("l", ")")]
 ROW3 = [("z", "*"), ("x", "\""), ("c", "'"), ("v", ":"), ("b", ";"), ("n", "!"), ("m", "?")]
 
+# Exact X11 keysyms for every printable ASCII char (avoids xdotool `type` bugs on #, ', \, space, fast multi-touch!)
+ASCII_KEYSYMS = {
+    " ": "space", "\t": "Tab", "\n": "Return",
+    "!": "exclam", "\"": "quotedbl", "#": "numbersign", "$": "dollar",
+    "%": "percent", "&": "ampersand", "'": "apostrophe", "(": "parenleft",
+    ")": "parenright", "*": "asterisk", "+": "plus", ",": "comma",
+    "-": "minus", ".": "period", "/": "slash", ":": "colon",
+    ";": "semicolon", "<": "less", "=": "equal", ">": "greater",
+    "?": "question", "@": "at", "[": "bracketleft", "\\": "backslash",
+    "]": "bracketright", "^": "asciicircum", "_": "underscore", "`": "grave",
+    "{": "braceleft", "|": "bar", "}": "braceright", "~": "asciitilde",
+}
+
+
+def char_to_keysym(ch):
+    if ch in ASCII_KEYSYMS:
+        return ASCII_KEYSYMS[ch]
+    o = ord(ch)
+    if (48 <= o <= 57) or (65 <= o <= 90) or (97 <= o <= 122):
+        return ch
+    return f"U{o:04x}"
+
 NUM_ROWS = [
     ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
     ["-", "/", ":", ";", "(", ")", "¥", "&", "@", "\""],
@@ -371,6 +393,7 @@ class CanvasKeyboard:
     def hide_kbd(self, manual=True):
         self._cancel_timers()
         self.active_item = None
+        self.touch_seq_map.clear()
         if manual and self.last_focus_obj is not None:
             self.manual_hidden_for_obj = self.last_focus_obj
         self.visible = False
@@ -418,18 +441,19 @@ class CanvasKeyboard:
         if not text:
             return
         if (self.ctrl_on or self.alt_on) and len(text) == 1:
-            self._send_key(text.lower())
+            self._send_key(char_to_keysym(text.lower()))
             return
-        if any(ord(c) > 127 for c in text):
+        if len(text) == 1:
+            sym = char_to_keysym(text)
+            self.xdo.send(f"key --delay 0 {sym}")
+        elif any(ord(c) > 127 for c in text):
             # Pure ASCII Unicode keysyms with 32ms spacing so X11/VTE never drops
             # the 2nd+ CJK char when xdotool reuses its temporary keysym slot!
-            syms = " ".join(f"U{ord(c):04x}" for c in text)
+            syms = " ".join(char_to_keysym(c) for c in text)
             self.xdo.send(f"key --delay 32 {syms}")
-        elif any(c in text for c in (" ", "\t", "\"", "'", "\\")):
-            esc = text.replace("\\", "\\\\").replace("'", "'\\''")
-            self.xdo.send(f"type --delay 8 '{esc}'")
         else:
-            self.xdo.send(f"type --delay 8 {text}")
+            syms = " ".join(char_to_keysym(c) for c in text)
+            self.xdo.send(f"key --delay 12 {syms}")
 
     # ---- Layout Computation (fixed pixel geometry, never jumps!) ----
     def _rebuild_layout(self):
@@ -526,16 +550,17 @@ class CanvasKeyboard:
             comma = "，" if self.zh_mode else ","
             dot = "。" if self.zh_mode else "."
             specs = [
-                ("fn", "page:num", "123", w_num),
-                ("text", comma, comma, w_cm),
-                ("fn", "lang", "中" if self.zh_mode else "EN", w_lg),
-                ("space", "space", "拼 音" if self.zh_mode else "English", w_sp),
-                ("text", dot, dot, w_dt),
-                ("enter", "enter", "确认" if self.buffer else "回车", w_ent),
+                ("fn", "page:num", "123", w_num, False),
+                ("text", comma, comma, w_cm, False),
+                ("fn", "lang", "中" if self.zh_mode else "EN", w_lg, True),
+                ("space", "space", "拼 音" if self.zh_mode else "English", w_sp, False),
+                ("text", dot, dot, w_dt, False),
+                ("enter", "enter", "确认" if self.buffer else "回车", w_ent, False),
             ]
-            for kind, val, lbl, ww in specs:
+            for kind, val, lbl, ww, is_lang in specs:
                 self.hit_items.append({"kind": kind, "act": val, "label": lbl,
-                                       "x": x4, "y": ys[3], "w": ww, "h": rh})
+                                       "x": x4, "y": ys[3], "w": ww, "h": rh,
+                                       "sub": ("EN" if self.zh_mode else "中") if is_lang else None})
                 x4 += ww + gap
         else:
             rows = NUM_ROWS if self.page == "num" else SYM_ROWS
@@ -744,28 +769,48 @@ class CanvasKeyboard:
         # Handle multi-touch directly & return True so X11 never leaves stuck
         # implicit pointer grabs or Button1Mask during fast 2/3-finger thumb typing!
         et = event.type
-        self._last_touch_t = time.monotonic()
+        now = time.monotonic()
+        self._last_touch_t = now
+        # Prune any stale touch sequence whose TOUCH_END was lost (e.g. window hide or multi-touch wrap)
+        for k, ts in list(self.touch_seq_map.items()):
+            if now - ts > 1.5:
+                self.touch_seq_map.pop(k, None)
         raw_seq = event.get_event_sequence() if hasattr(event, "get_event_sequence") else getattr(event, "sequence", None)
-        seq = hash(raw_seq) if raw_seq is not None else 0
+        seq = raw_seq if raw_seq is not None else 0
+        try:
+            hash(seq)
+        except TypeError:
+            seq = id(raw_seq)
         x, y = float(event.x), float(event.y)
 
         if et == Gdk.EventType.TOUCH_BEGIN:
             if len(self.touch_seq_map) == 0:
-                self.touch_seq_map[seq] = True
+                self.touch_seq_map[seq] = now
                 self._press_at(x, y)
             else:
                 # True multi-finger rollover: commit previous key immediately, then press new key!
                 prev_seq = next(iter(self.touch_seq_map.keys()))
                 self.touch_seq_map.pop(prev_seq, None)
                 self._release_at(self.cur_x, self.cur_y)
-                self.touch_seq_map[seq] = True
+                self.touch_seq_map[seq] = now
                 self._press_at(x, y)
         elif et == Gdk.EventType.TOUCH_UPDATE:
             if seq in self.touch_seq_map:
+                self.touch_seq_map[seq] = now
                 self._motion_at(x, y)
         elif et in (Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL):
             if seq in self.touch_seq_map:
                 self.touch_seq_map.pop(seq, None)
+                if et == Gdk.EventType.TOUCH_END:
+                    self._release_at(x, y)
+                else:
+                    self._cancel_timers()
+                    self.active_item = None
+                    self.cand_dragging = False
+                    self.da.queue_draw()
+            elif len(self.touch_seq_map) == 1:
+                # Fallback if PyGObject recreated boxed sequence wrapper on release
+                self.touch_seq_map.clear()
                 if et == Gdk.EventType.TOUCH_END:
                     self._release_at(x, y)
                 else:

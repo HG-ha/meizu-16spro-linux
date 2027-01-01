@@ -208,6 +208,12 @@ if ! pgrep -f '/usr/local/bin/gt9886_touch.py' >/dev/null 2>&1; then
 fi
 splash_progress 88
 
+# Preseed theme, SVG icons, GTK3 CSS & exact XFCE4 XML configs BEFORE Xorg/startxfce4 starts
+# so top bar (96px) and bottom dock (128px) render cleanly on frame 1 (zero 26/48px flicker or pkill race!).
+if [ -x /usr/local/bin/rice_desktop.sh ]; then
+    /usr/local/bin/rice_desktop.sh --preseed >/tmp/rice_pre.log 2>&1 || true
+fi
+
 # Start XFCE4 desktop and wait honestly for X11 socket instead of blind sleep
 if ! pgrep -x Xorg >/dev/null 2>&1; then
     splash_progress 96
@@ -219,14 +225,14 @@ if ! pgrep -x Xorg >/dev/null 2>&1; then
     # Stop touching /dev/fb0 immediately once Xorg owns the framebuffer
     rm -f /run/m1973_splash_active /run/m1973_pbar_fill /run/m1973_pbar_tip
     for _ in $(seq 1 25); do
-        pidof xfce4-session >/dev/null 2>&1 && pidof xfdesktop >/dev/null 2>&1 && break
+        pidof xfce4-session >/dev/null 2>&1 && pidof xfdesktop >/dev/null 2>&1 && pidof xfce4-panel >/dev/null 2>&1 && break
         sleep 0.2
     done
-    sleep 0.6
+    sleep 0.4
 fi
 
-# Apply OLED theme, rounded-corner safe areas, Meizu slogan wallpaper & applets
-/usr/local/bin/rice_desktop.sh >/tmp/rice.log 2>&1 || true
+# Launch terminal, conditional tray applets, and notifyd WITHOUT killing the preseeded panels
+/usr/local/bin/rice_desktop.sh --post >/tmp/rice.log 2>&1 || true
 
 # Re-apply persisted non-portrait rotation cleanly when native modesetting/xrandr is live
 SAVED_ROT=$(cat /root/.config/m1973_rotation 2>/dev/null || echo normal)
