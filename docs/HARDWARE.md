@@ -78,14 +78,14 @@ reserved-memory:
 | 供电 | `vddio` = TLMM `GPIO 41`（`1.8V`，高有效）；`vci` = TLMM `GPIO 42`（`3.0V`，高有效） |
 | 控制引脚 | `reset` = TLMM `GPIO 6`（`<1 10, 0 10, 1 10>`，Linux DTS 配 `GPIO_ACTIVE_LOW`）；`te` = TLMM `GPIO 8`（`mdp_vsync`） |
 | 背光 / 息屏 | DCS `0x51`（大端 `0..1023`，`0x53 0x28`）；息屏 `0x28`（20ms）+ `0x10`（120ms） |
-| 主线驱动 | `patches/0001-drm-panel-sofef00-add-meizu-m1973.patch`（`samsung,sofef00m-m1973`，`#19` 以 `=m` 安全编译） |
+| 主线驱动 | `patches/0001-drm-panel-sofef00-add-meizu-m1973.patch`（`samsung,sofef00m-m1973`，`#19`/`#16` 已实机验证：`card1-DSI-1` `1080×2232`、`ae94000.dsi.0` `0..1023` 背光调节、`bl_power=4` & `fb0/blank=4` 真硬件息屏/唤醒均 `rc=0` 且无 `underrun`/`flip_done` 超时；仅切换期有一组无害 `cont_splash` `0x9c000400` SMMU context fault） |
 
 ## 8. 其余外设审计（来自 `dtbo_4.dts` + 只读固件分区盘点）
 
 | 子系统 | 硬件芯片 / 节点 | 固件位置 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| Wi-Fi | Qualcomm `WCN3990` (`18800000.wifi`) | `/dev/sde4` `wlanmdsp.mbn` + `bdwlan.*` | `#19` 已改 `wcn3990-pmu` (`GPIO 50`) + `ath10k_snoc=m` + `qcom_q6v5_pas=m`，待 `#19` 实机 `modprobe` 验收 |
-| 蓝牙 | Qualcomm `WCN3990` Cherokee (`uart13`, `hci0`) | `/lib/firmware/qca/crbtfw21/crnv21` | `#19` 已接 `wcn3990-pmu` 电源时序，待 `#19` 实机验收（`#18` 为 `0xfc00` 超时） |
+| Wi-Fi | Qualcomm `WCN3990` (`18800000.wifi`) | `/dev/sde4` `wlanmdsp.mbn` + `bdwlan.*` | `#16` 已跑通 `rmtfs`+`tqftpserv`+`remoteproc0` 启动与 QMI 握手（`chip_id 0x30224`，46 个 QRTR 服务上线）；但 `wlan_process` 仍报 `WCSS_WLAN1_GDSCR.PWR_ON` 超时与 `CCPM: SRPLL lock failed`，且 `echo stop` 无法停止恢复循环（长期运行易诱发挂起）。另 Alpine `qrtr` 包未含 `qrtr-ns` |
+| 蓝牙 | Qualcomm `WCN3990` Cherokee (`uart13`, `hci0`) | `/lib/firmware/qca/crbtfw21/crnv21` | `#16` 已确认 `wcn3990-pmu` 与 `uart13` devlink 绑定成功（`gpio50` 由 `wcn3990-pmu` 接管），但仍报 `command 0xfc00 tx timeout (-110)` |
 | GPU | Adreno 640 | `/dev/sda20` `a640_gmu.bin`, `a640_zap.*` | `msm.ko` 已编入，待与显示子系统联调 |
 | 视频编解码 | Qualcomm Venus | `/dev/sde4` `venus.mdt/b*` | `venus-core/dec/enc.ko` + `videocc-sm8150.ko` 已编入，待 DTS 启用验证 |
 | 音频 | 双 **Cirrus `CS35L41`**（`spi8`）+ `AQT1000` + `WSA881x` + `ADSP` | `/dev/sda20` `cs35l41-*.wmfw/.bin` + `/dev/sde4` `adsp.*` | 未适配（无 ALSA 声卡节点） |
@@ -105,4 +105,4 @@ reserved-memory:
 - `fastboot reboot recovery` 会忽略参数并直接重启进 Android。
 - Flyme 启动时会运行 `flash_recovery` 服务，可能将 `/dev/sda13` 还原为官方 recovery（需 Magisk 防还原模块保护）。
 - **进入 Linux 方式**：关机或重启瞬间，**先按住「音量+」不放，再按电源键**，看到企鹅画面后松开。
-- **`重启 Linux` 按钮**：通过 ARM64 `SYS_reboot(RESTART2, "recovery")` 写入 PM8150 PON `mode-recovery = <0x1>`，待真机实测确认魅族 ABL 是否识别。
+- **`重启 Linux` 按钮（已实机验证 ✅）**：通过 ARM64 `SYS_reboot(RESTART2, "recovery")` 写入 PM8150 PON `mode-recovery = <0x1>`，实测 **8 秒**内无需按「音量+」直接重启回到 Linux `#16`。

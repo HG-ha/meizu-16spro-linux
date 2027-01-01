@@ -22,9 +22,11 @@
 - [x] 极简 OLED 设置套件（自动扫描 Wi-Fi 面板、蓝牙/声音诚实状态入口、显示与旋转面板、关于本机实时硬件矩阵）及隐藏失效应用图标
 - [x] 四向横竖屏旋转控制器 `m1973-rotate`、`gt9886_touch.py` 旋转坐标映射与边缘手势（侧滑返回 / 右上角下拉控制中心 / 底部上滑回桌面）、`m1973_kbd.py` `SIGUSR2` 横屏自适应
 - [x] 打包 `#19` 内核（`sofef00m-m1973` CMD 模式 AMOLED 补丁 + `wcn3990-pmu` DTS + 全套 `=m` 安全模块化）及 `262.25 MiB` `xz` SquashFS（含 43 个闭包 `.ko` 与 `xrandr`/`xinput`/`xdpyinfo`/`kmod`）
-- [ ] 在 `#19` 上实机 `modprobe` 验证 `msm_drm` + `panel-samsung-sofef00` 真实硬件息屏 (`0x28`/`0x10`) 与 `0..1023` 背光调节
-- [ ] 在 `#19` 上实机验证 `qcom_q6v5_pas` + `ath10k_snoc`（`wlan0` 扫描联网）与 `wcn3990-pmu` 蓝牙 `hci0`
-- [ ] 实机验收 `重启 Linux`（`SYS_reboot(RESTART2, "recovery")` -> PM8150 PON `mode-recovery = <0x1>`）
+- [x] 在 `#19`（`#16`）上实机 `modprobe` 验证 `msm_drm` + `panel-samsung-sofef00`：**`card1-DSI-1` `1080×2232`、`ae94000.dsi.0` `0..1023` 背光调节、`bl_power=4` / `fb0/blank=4` 真硬件息屏与唤醒均 `rc=0`**
+- [x] 实机验收 `重启 Linux`（`SYS_reboot(RESTART2, "recovery")` -> PM8150 PON `mode-recovery = <0x1>`，**8 秒**直回 Linux）
+- [ ] 完成 Xorg 纯 `modesetting`（移除旧 `FBDEV(0)` 配置、单独在 `msm` 就绪后启动）+ 瞬时 `xrandr --rotate` 与实机亮度滑块截图验收
+- [ ] 修复 `WCN3990` `wlan_process` `WCSS_WLAN1_GDSCR.PWR_ON` 超时 / `CCPM: SRPLL lock failed`（46 个 QMI 服务与 `chip_id 0x30224` 已打通）与 `qrtr-ns` 缺失
+- [ ] 修复 `WCN3990` Cherokee 蓝牙 `hci0` `0xfc00 tx timeout`（`wcn3990-pmu` 与 `uart13` 已绑定，需继续排查时钟/流控/冷启动）
 - [ ] 实机运行 `dockerd` 容器验证
 
 ## Phase 3 — 原生外设完善（规划中 ⏳）
