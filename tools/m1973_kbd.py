@@ -162,6 +162,9 @@ class TouchKeyboard:
         self.cands = []
         self.expanded = False
         self.visible = True
+        self.manual_hidden_for_obj = None
+        self.auto_hide_timer = None
+        self.last_focus_obj = None
         self.repeat_id = None
         self.longpress_id = None
         self.longpress_fired = False
@@ -234,6 +237,98 @@ class TouchKeyboard:
         self.grid_scroll.hide()
 
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, self._on_toggle_sig)
+
+        if "--hidden" in sys.argv:
+            self.hide_kbd(manual=False)
+
+        GLib.idle_add(self._init_atspi)
+
+    def _init_atspi(self):
+        """Watch AT-SPI2 focus events so tapping any editable box or terminal auto-opens the keyboard."""
+        try:
+            gi.require_version("Atspi", "2.0")
+            from gi.repository import Atspi
+            if Atspi.init() != 0:
+                print("[kbd] atspi init non-zero", flush=True)
+                return False
+
+            editable_roles = {
+                Atspi.Role.ENTRY,
+                Atspi.Role.PASSWORD_TEXT,
+                Atspi.Role.TERMINAL,
+                Atspi.Role.TEXT,
+                Atspi.Role.DOCUMENT_TEXT,
+                Atspi.Role.PARAGRAPH,
+            }
+            always_editable = {
+                Atspi.Role.PASSWORD_TEXT,
+                Atspi.Role.TERMINAL,
+            }
+
+            def is_editable_target(acc):
+                if acc is None:
+                    return False
+                try:
+                    app = acc.get_application()
+                    aname = (app.get_name() or "").lower() if app else ""
+                    if "m1973-keyboard" in aname or "m1973_kbd" in aname:
+                        return None  # Ignore own keyboard events
+                    role = acc.get_role()
+                    if role not in editable_roles:
+                        return False
+                    if role in always_editable:
+                        return True
+                    ss = acc.get_state_set()
+                    return ss.contains(Atspi.StateType.EDITABLE)
+                except Exception:
+                    return False
+
+            def cancel_auto_hide():
+                if self.auto_hide_timer is not None:
+                    GLib.source_remove(self.auto_hide_timer)
+                    self.auto_hide_timer = None
+
+            def schedule_auto_hide():
+                cancel_auto_hide()
+                def _do_hide():
+                    self.auto_hide_timer = None
+                    if self.visible and not self.buffer:
+                        self.hide_kbd(manual=False)
+                    return False
+                self.auto_hide_timer = GLib.timeout_add(320, _do_hide)
+
+            def on_focus(event):
+                try:
+                    src = event.source
+                    focused = (event.detail1 == 1) if "state-changed" in event.type else True
+                    res = is_editable_target(src)
+                    if res is None:
+                        return
+                    if focused:
+                        if res:
+                            cancel_auto_hide()
+                            # Don't pop straight back up if user manually hit 收起 on this exact control
+                            key = (src.get_application().get_name() if src.get_application() else "", src.get_name() or "", src.get_role())
+                            self.last_focus_obj = key
+                            if self.manual_hidden_for_obj == key:
+                                return
+                            if not self.visible:
+                                GLib.idle_add(self.show_kbd)
+                        else:
+                            self.manual_hidden_for_obj = None
+                            schedule_auto_hide()
+                    else:
+                        if res:
+                            schedule_auto_hide()
+                except Exception:
+                    pass
+
+            self._atspi_listener = Atspi.EventListener.new(on_focus)
+            self._atspi_listener.register("object:state-changed:focused")
+            print("[kbd] AT-SPI2 auto-show listener active", flush=True)
+        except Exception as e:
+            print(f"[kbd] AT-SPI2 unavailable: {e}", flush=True)
+        return False
 
     def _load_css(self):
         css = b"""
@@ -415,12 +510,15 @@ class TouchKeyboard:
 
     def _on_toggle_sig(self, *_):
         if self.visible:
-            self.hide_kbd()
+            self.hide_kbd(manual=True)
         else:
+            self.manual_hidden_for_obj = None
             self.show_kbd()
         return True
 
-    def hide_kbd(self):
+    def hide_kbd(self, manual=True):
+        if manual and self.last_focus_obj is not None:
+            self.manual_hidden_for_obj = self.last_focus_obj
         self.visible = False
         self.buffer = ""
         self.cands = []

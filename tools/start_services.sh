@@ -10,6 +10,7 @@ export MUSL_LOCPATH=/usr/share/i18n/locales/musl
 export DISPLAY=:0
 export HOME=/root
 export XDG_RUNTIME_DIR=/tmp/runtime-root
+export NO_AT_BRIDGE=0
 mkdir -p "$XDG_RUNTIME_DIR" /run/dbus /var/run/dbus /var/lib/NetworkManager /var/log
 chmod 700 "$XDG_RUNTIME_DIR"
 
@@ -126,6 +127,12 @@ fi
 # Start hardware button daemon (Power menu / OLED blackout / Volume HUD / OSK chord)
 pkill -f '/usr/local/bin/hw_buttons.py' 2>/dev/null || true
 python3 /usr/local/bin/hw_buttons.py >/tmp/hw_buttons.log 2>&1 &
+
+# Keep WeChat-style Pinyin keyboard resident (hidden) so AT-SPI2 focus auto-shows it instantly
+if [ -x /usr/local/bin/m1973_kbd.py ]; then
+    pgrep -f '/usr/local/bin/m1973_kbd.py' >/dev/null 2>&1 || \
+        nohup python3 /usr/local/bin/m1973_kbd.py --hidden >/tmp/kbd.log 2>&1 &
+fi
 
 rm -f /run/m1973_splash_active /run/m1973_pbar_fill /run/m1973_pbar_tip
 echo "[svc] ALL_SERVICES_STARTED"

@@ -481,6 +481,8 @@ xfconf-query -c xsettings -p /Xft/HintStyle -n -t string -s "hintslight"
 xfconf-query -c xsettings -p /Xft/RGBA -n -t string -s "none"
 xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "Adwaita-dark"
 xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s "Noto Sans CJK SC 9"
+xfconf-query -c xsettings -p /Gtk/EnableAccessibility -n -t bool -s true 2>/dev/null || true
+gsettings set org.gnome.desktop.interface toolkit-accessibility true 2>/dev/null || true
 # Touch-friendly double-tap & drag thresholds for 403 PPI (default 5px is 0.3mm!)
 xfconf-query -c xsettings -p /Net/DoubleClickTime -n -t int -s 450
 xfconf-query -c xsettings -p /Net/DoubleClickDistance -n -t int -s 36
