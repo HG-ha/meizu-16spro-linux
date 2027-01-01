@@ -48,6 +48,7 @@ SYN_REPORT = 0x00
 BTN_LEFT = 0x110
 BTN_RIGHT = 0x111
 BTN_TOUCH = 0x14a
+KEY_LEFTCTRL = 29
 
 REL_HWHEEL = 0x06
 REL_WHEEL = 0x08
@@ -72,6 +73,7 @@ LONG_PRESS_SEC = 0.55
 TWO_TAP_MAX_SEC = 0.28
 TWO_TAP_MAX_MOVE_PX = 34.0
 SCROLL_STEP_PX = 30.0
+PINCH_STEP_PX = 56.0
 
 TOUCH_ADDR = 0x5d
 REG_DOZE_CTRL = 0x30f0
@@ -162,6 +164,7 @@ def create_pointer_uinput():
         fcntl.ioctl(pfd, UI_SET_EVBIT, ev)
     fcntl.ioctl(pfd, UI_SET_KEYBIT, BTN_LEFT)
     fcntl.ioctl(pfd, UI_SET_KEYBIT, BTN_RIGHT)
+    fcntl.ioctl(pfd, UI_SET_KEYBIT, KEY_LEFTCTRL)
     fcntl.ioctl(pfd, UI_SET_RELBIT, REL_WHEEL)
     fcntl.ioctl(pfd, UI_SET_RELBIT, REL_HWHEEL)
     fcntl.ioctl(pfd, UI_SET_ABSBIT, ABS_X)
@@ -204,6 +207,21 @@ def emit_scroll(pfd, x, y, vsteps=0, hsteps=0):
         emit(pfd, EV_REL, REL_WHEEL, vsteps)
     if hsteps:
         emit(pfd, EV_REL, REL_HWHEEL, hsteps)
+    emit(pfd, EV_SYN, SYN_REPORT, 0)
+
+
+def emit_zoom(pfd, x, y, steps):
+    """Universal X11 zoom: Ctrl + ScrollWheel (+steps zoom in, -steps zoom out)."""
+    emit(pfd, EV_ABS, ABS_X, x)
+    emit(pfd, EV_ABS, ABS_Y, y)
+    emit(pfd, EV_SYN, SYN_REPORT, 0)
+    emit(pfd, EV_KEY, KEY_LEFTCTRL, 1)
+    emit(pfd, EV_SYN, SYN_REPORT, 0)
+    time.sleep(0.01)
+    emit(pfd, EV_REL, REL_WHEEL, steps)
+    emit(pfd, EV_SYN, SYN_REPORT, 0)
+    time.sleep(0.012)
+    emit(pfd, EV_KEY, KEY_LEFTCTRL, 0)
     emit(pfd, EV_SYN, SYN_REPORT, 0)
 
 
@@ -255,6 +273,8 @@ def main():
     two_scrolled = False
     two_scroll_acc_y = 0.0
     two_scroll_acc_x = 0.0
+    two_pinch_dist = 0.0
+    two_pinch_mode = False
     two_ever_more_than_two = False
     last_touch_t = 0.0
 
@@ -341,6 +361,7 @@ def main():
                 pts = list(cur.values())
                 mid_x = (pts[0][0] + pts[1][0]) * 0.5
                 mid_y = (pts[0][1] + pts[1][1]) * 0.5
+                cur_dist = math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
                 if not two_active:
                     two_active = True
                     single_active = False
@@ -349,6 +370,8 @@ def main():
                     two_last_mid = (mid_x, mid_y)
                     two_max_move = 0.0
                     two_scrolled = False
+                    two_pinch_mode = False
+                    two_pinch_dist = cur_dist
                     two_scroll_acc_y = 0.0
                     two_scroll_acc_x = 0.0
                     release_all_touch(ufd, active_slots)
@@ -359,23 +382,35 @@ def main():
                     dist0 = math.hypot(mid_x - two_start_mid[0], mid_y - two_start_mid[1])
                     if dist0 > two_max_move:
                         two_max_move = dist0
-                    two_scroll_acc_y += dy
-                    two_scroll_acc_x += dx
-                    vsteps = 0
-                    hsteps = 0
-                    if abs(two_scroll_acc_y) >= SCROLL_STEP_PX:
-                        # Natural scroll: drag fingers up -> scroll down (REL_WHEEL negative)
-                        vsteps = int(two_scroll_acc_y / SCROLL_STEP_PX)
-                        two_scroll_acc_y -= vsteps * SCROLL_STEP_PX
-                        two_scrolled = True
-                    if abs(two_scroll_acc_x) >= SCROLL_STEP_PX:
-                        hsteps = -int(two_scroll_acc_x / SCROLL_STEP_PX)
-                        two_scroll_acc_x += hsteps * SCROLL_STEP_PX
-                        two_scrolled = True
-                    if vsteps or hsteps:
-                        if debug:
-                            print(f"GESTURE 2-finger scroll v={vsteps} h={hsteps}", flush=True)
-                        emit_scroll(pfd, int(mid_x), int(mid_y), vsteps, hsteps)
+                    ddist = cur_dist - two_pinch_dist
+                    # If finger separation clearly changes relative to centroid move -> pinch-to-zoom!
+                    if (two_pinch_mode or abs(ddist) >= PINCH_STEP_PX) and abs(ddist) > math.hypot(dx, dy) * 0.8:
+                        if abs(ddist) >= PINCH_STEP_PX:
+                            zsteps = 1 if ddist > 0 else -1
+                            two_pinch_dist += zsteps * PINCH_STEP_PX
+                            two_pinch_mode = True
+                            two_scrolled = True
+                            if debug:
+                                print(f"GESTURE 2-finger pinch zoom={zsteps}", flush=True)
+                            emit_zoom(pfd, int(mid_x), int(mid_y), zsteps)
+                    elif not two_pinch_mode:
+                        two_scroll_acc_y += dy
+                        two_scroll_acc_x += dx
+                        vsteps = 0
+                        hsteps = 0
+                        if abs(two_scroll_acc_y) >= SCROLL_STEP_PX:
+                            # Natural scroll: drag fingers up -> scroll down (REL_WHEEL negative)
+                            vsteps = int(two_scroll_acc_y / SCROLL_STEP_PX)
+                            two_scroll_acc_y -= vsteps * SCROLL_STEP_PX
+                            two_scrolled = True
+                        if abs(two_scroll_acc_x) >= SCROLL_STEP_PX:
+                            hsteps = -int(two_scroll_acc_x / SCROLL_STEP_PX)
+                            two_scroll_acc_x += hsteps * SCROLL_STEP_PX
+                            two_scrolled = True
+                        if vsteps or hsteps:
+                            if debug:
+                                print(f"GESTURE 2-finger scroll v={vsteps} h={hsteps}", flush=True)
+                            emit_scroll(pfd, int(mid_x), int(mid_y), vsteps, hsteps)
             elif suppressed_until_all_up or two_active:
                 if n > 2:
                     two_ever_more_than_two = True
