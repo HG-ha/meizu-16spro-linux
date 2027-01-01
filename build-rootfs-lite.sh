@@ -27,12 +27,13 @@ docker run --rm --platform linux/arm64 \
   -v "$REPO_DIR/rootfs:/out" \
   -v "$REPO_DIR/tools:/tools:ro" \
   -v "$REPO_DIR/docs/assets:/assets:ro" \
+  -v "$REPO_DIR/out/modules:/kmods:ro" \
   alpine:latest sh -euxc '
     sed -i "s|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g" /etc/apk/repositories
     apk update
     apk add --no-cache \
-      openrc alpine-base eudev dbus squashfs-tools \
-      xorg-server xf86-video-fbdev xf86-input-libinput xinit xrandr \
+      openrc alpine-base eudev dbus squashfs-tools kmod \
+      xorg-server xf86-video-fbdev xf86-input-libinput xinit xrandr xinput xdpyinfo \
       xfce4 xfce4-terminal \
       onboard xdotool py3-gobject3 \
       networkmanager networkmanager-cli networkmanager-wifi networkmanager-tui network-manager-applet networkmanager-lang \
@@ -134,10 +135,11 @@ EndSection
 XCONF
 
     # Copy device scripts & offline Rime Pinyin dictionary
-    cp /tools/gt9886_touch.py /tools/toggle_osk.sh /tools/hw_buttons.py /tools/gen_wallpaper.py /tools/extract_firmware.sh /tools/start_services.sh /tools/rice_desktop.sh /tools/wifi_settings.sh /tools/m1973_kbd.py /usr/local/bin/
+    cp /tools/gt9886_touch.py /tools/toggle_osk.sh /tools/hw_buttons.py /tools/gen_wallpaper.py /tools/extract_firmware.sh /tools/start_services.sh /tools/rice_desktop.sh /tools/wifi_settings.sh /tools/bt_settings.sh /tools/sound_settings.sh /tools/m1973-rotate /tools/m1973-display.py /tools/m1973-about.py /tools/m1973_kbd.py /usr/local/bin/
     mkdir -p /usr/local/share
     [ -f /tools/m1973_pinyin.json.gz ] && cp -f /tools/m1973_pinyin.json.gz /usr/local/share/m1973_pinyin.json.gz
-    chmod +x /usr/local/bin/*.py /usr/local/bin/*.sh
+    chmod +x /usr/local/bin/*.py /usr/local/bin/*.sh /usr/local/bin/m1973-rotate
+    sed -i "s/\r$//" /usr/local/bin/*.py /usr/local/bin/*.sh /usr/local/bin/m1973-rotate
 
     # Bake compressed Style 6 JPEG wallpapers (~335 KB total vs 3.1 MB PNG!)
     mkdir -p /usr/share/backgrounds/meizu
@@ -181,7 +183,7 @@ DESK
 Version=1.0
 Type=Application
 Name=蓝牙设备
-Exec=blueman-manager
+Exec=/usr/local/bin/bt_settings.sh
 Icon=bluetooth
 Terminal=false
 Categories=Settings;HardwareSettings;
@@ -192,10 +194,32 @@ DESK
 Version=1.0
 Type=Application
 Name=声音与音量控制
-Exec=pavucontrol
+Exec=/usr/local/bin/sound_settings.sh
 Icon=audio-volume-high
 Terminal=false
 Categories=Settings;AudioVideo;
+DESK
+
+    cat >/usr/share/applications/m1973-display.desktop <<DESK
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=显示与屏幕旋转
+Exec=/usr/local/bin/m1973-display.py
+Icon=video-display
+Terminal=false
+Categories=Settings;HardwareSettings;
+DESK
+
+    cat >/usr/share/applications/m1973-about.desktop <<DESK
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=关于本机
+Exec=/usr/local/bin/m1973-about.py
+Icon=computer
+Terminal=false
+Categories=Settings;System;
 DESK
 
     cat >/usr/share/applications/m1973-keyboard.desktop <<DESK
@@ -238,6 +262,67 @@ exec xinit /usr/bin/startxfce4 -- :0 -keeptty -nolisten tcp vt1
 GUISH
     chmod +x /usr/local/bin/start-gui
 
+    # Bundle compiled SM8150/m1973 kernel modules (kept compact for /dev/sda14!)
+    if [ -d /kmods/lib/modules ]; then
+      mkdir -p /lib/modules
+      for kv in /kmods/lib/modules/*; do
+        [ -d "$kv" ] || continue
+        kver="$(basename "$kv")"
+        dst="/lib/modules/$kver"
+        mkdir -p "$dst"
+        # Copy module metadata first
+        cp -a "$kv"/modules.* "$dst/" 2>/dev/null || true
+        # Copy ALL modules only if small, else keep transitive closure of SM8150/m1973 drivers via Python
+        if [ -d "$kv/kernel" ]; then
+          mkdir -p "$dst/kernel"
+          python3 - "$kv" "$dst" <<'MODPY'
+import os, shutil, sys
+kv, dst = sys.argv[1], sys.argv[2]
+dep = {}
+with open(os.path.join(kv, "modules.dep"), "r") as f:
+    for line in f:
+        if ":" not in line:
+            continue
+        k, v = line.strip().split(":", 1)
+        dep[k.strip()] = [x for x in v.strip().split() if x]
+
+roots = (
+    "msm.ko", "panel-samsung-sofef00.ko", "dispcc-sm8250.ko",
+    "qcom-refgen-regulator.ko", "qcom_q6v5_pas.ko", "qcom_q6v5_mss.ko",
+    "qcom_q6v5_adsp.ko", "ath10k_snoc.ko", "ath10k_core.ko",
+    "venus-core.ko", "venus-dec.ko", "venus-enc.ko", "videocc-sm8150.ko",
+    "aw86927.ko", "leds-qcom-flash.ko", "nxp-nci_i2c.ko", "qcom_battmgr.ko",
+)
+want = set()
+stack = [k for k in dep if any(k.endswith("/" + r) or k == r for r in roots)]
+while stack:
+    cur = stack.pop()
+    if cur in want:
+        continue
+    want.add(cur)
+    for d in dep.get(cur, ()):
+        if d not in want:
+            stack.append(d)
+
+total = 0
+for rel in sorted(want):
+    src = os.path.join(kv, rel)
+    out = os.path.join(dst, rel)
+    if os.path.exists(src):
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        shutil.copy2(src, out)
+        total += os.path.getsize(src)
+print(f"Copied {len(want)} closure modules ({total/1048576:.2f} MiB raw)")
+MODPY
+        fi
+        # Also run depmod inside stage if kmod exists, else copy existing modules.dep
+        if command -v depmod >/dev/null 2>&1; then
+          depmod -b / "$kver" 2>/dev/null || true
+        fi
+        echo "Bundled kernel modules for $kver: $(du -sh "$dst" | awk "{print \$1}")"
+      done
+    fi
+
     # Clean caches, docs, pyc, and build SquashFS
     rm -rf /var/cache/apk/* /usr/share/man/* /usr/share/doc/* /usr/share/gtk-doc/*
     find /usr/lib -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
@@ -246,7 +331,8 @@ GUISH
     for d in bin etc home lib root sbin usr var; do
       [ -e "/$d" ] && cp -a "/$d" /tmp/sqfs_stage/
     done
-    mkdir -p /tmp/sqfs_stage/{dev,proc,sys,run,tmp,mnt}
+    mkdir -p /tmp/sqfs_stage/dev /tmp/sqfs_stage/proc /tmp/sqfs_stage/sys /tmp/sqfs_stage/run /tmp/sqfs_stage/tmp /tmp/sqfs_stage/mnt
+    test -d /tmp/sqfs_stage/dev && test -d /tmp/sqfs_stage/proc && test -d /tmp/sqfs_stage/sys && test -d /tmp/sqfs_stage/mnt
     # Remove squashfs-tools from final image stage? Keep minimal.
     rm -f /out/m1973-lite.sqfs
     if [ "$SQFS_COMP" = "xz" ]; then

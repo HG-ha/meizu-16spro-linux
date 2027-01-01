@@ -98,6 +98,13 @@ if [ -n "$BT_BIN" ]; then
     pgrep -x bluetoothd >/dev/null 2>&1 || "$BT_BIN" >/tmp/bt.log 2>&1 &
 fi
 
+# Initialize persisted screen rotation before starting touch & GUI
+if [ -s /root/.config/m1973_rotation ]; then
+    cp -f /root/.config/m1973_rotation /run/m1973_rotation
+else
+    echo "normal" > /run/m1973_rotation
+fi
+
 # Single-instance Goodix GT9886 10-finger MT touch daemon
 if ! pgrep -f '/usr/local/bin/gt9886_touch.py' >/dev/null 2>&1; then
     python3 /usr/local/bin/gt9886_touch.py >/tmp/gt9886.log 2>&1 &

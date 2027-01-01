@@ -67,9 +67,42 @@ reserved-memory:
 | 音量- | `pm8150` `pon@800` -> `pon_resin` | `KEY_VOLUMEDOWN` (114) | 同上，`status = "okay"` |
 | 音量+ | `pm8150_gpios` pin 6（低有效） | `KEY_VOLUMEUP` (115) | `gpio-keys` + `pins = "gpio6"; input-enable; bias-pull-up; power-source = <1>;` |
 
-## 6. Bootloader (`M1971` ABL) 已知特性
+## 7. 屏幕面板与背光 (`SOFEF00M` AMOLED CMD)
+
+来自 `stock-dtbo.img`（`dtbo_idx=4`，`qcom,mdss_dsi_sofef00m_amoled_fhd_cmd`）的实测参数：
+
+| 项目 | 参数 |
+| :--- | :--- |
+| 模式 | **`dsi_cmd_mode`**（4 lanes，`RGB888`，非 video burst） |
+| 分辨率 / 时序 | `1080×2232@60Hz`：`hfp=66, hpw=20, hbp=66`，`vfp=8, vpw=4, vbp=12`，`clock=166763 kHz`，物理尺寸 `68×141 mm` |
+| 供电 | `vddio` = TLMM `GPIO 41`（`1.8V`，高有效）；`vci` = TLMM `GPIO 42`（`3.0V`，高有效） |
+| 控制引脚 | `reset` = TLMM `GPIO 6`（`<1 10, 0 10, 1 10>`，Linux DTS 配 `GPIO_ACTIVE_LOW`）；`te` = TLMM `GPIO 8`（`mdp_vsync`） |
+| 背光 / 息屏 | DCS `0x51`（大端 `0..1023`，`0x53 0x28`）；息屏 `0x28`（20ms）+ `0x10`（120ms） |
+| 主线驱动 | `patches/0001-drm-panel-sofef00-add-meizu-m1973.patch`（`samsung,sofef00m-m1973`，`#19` 以 `=m` 安全编译） |
+
+## 8. 其余外设审计（来自 `dtbo_4.dts` + 只读固件分区盘点）
+
+| 子系统 | 硬件芯片 / 节点 | 固件位置 | 当前状态 |
+| :--- | :--- | :--- | :--- |
+| Wi-Fi | Qualcomm `WCN3990` (`18800000.wifi`) | `/dev/sde4` `wlanmdsp.mbn` + `bdwlan.*` | `#19` 已改 `wcn3990-pmu` (`GPIO 50`) + `ath10k_snoc=m` + `qcom_q6v5_pas=m`，待 `#19` 实机 `modprobe` 验收 |
+| 蓝牙 | Qualcomm `WCN3990` Cherokee (`uart13`, `hci0`) | `/lib/firmware/qca/crbtfw21/crnv21` | `#19` 已接 `wcn3990-pmu` 电源时序，待 `#19` 实机验收（`#18` 为 `0xfc00` 超时） |
+| GPU | Adreno 640 | `/dev/sda20` `a640_gmu.bin`, `a640_zap.*` | `msm.ko` 已编入，待与显示子系统联调 |
+| 视频编解码 | Qualcomm Venus | `/dev/sde4` `venus.mdt/b*` | `venus-core/dec/enc.ko` + `videocc-sm8150.ko` 已编入，待 DTS 启用验证 |
+| 音频 | 双 **Cirrus `CS35L41`**（`spi8`）+ `AQT1000` + `WSA881x` + `ADSP` | `/dev/sda20` `cs35l41-*.wmfw/.bin` + `/dev/sde4` `adsp.*` | 未适配（无 ALSA 声卡节点） |
+| 线性马达 | **Awinic `AW8697`**（`@0x5a`，reset `GPIO 25`）+ PM8150B `qcom,haptics` | `/dev/sda20` `awinic_haptic_params.bin`, `aw_165..175hz.bin` | 未适配（主线 `aw86927.ko` 已编入待核查兼容） |
+| 屏下指纹 | `qcom,qbt1000` / `goodix,fingerprint` | `/dev/sda20` `goodixfp.mdt/b*` | 未适配（需 TZ/TA 与用户态服务） |
+| NFC | `nxp,pn544` | 需核查固件与 NCI I2C 节点 | 未适配（`nxp-nci_i2c.ko` 已编入） |
+| 相机与闪光灯 | Qualcomm CamSS + `qpnp-flash-led-v2` | `/dev/sda20` `CAMERA_ICP.elf` | 未适配（`leds-qcom-flash.ko` 已编入） |
+| 充电与电量计 | `SMB1390` / `SMB1355` + PM8150B FG（`3600 mAh`） | — | 当前用 PM8150B ADC (`vbat_sns`/`usb_in_v_div_16`) 实时估算 %；标准 Fuel Gauge / 快充未接入 |
+| 传感器 / 自动旋转 | `SLPI` 协处理器 | `/dev/sde4` `slpi.mdt/b*` | 未接入（无 IIO 加速度计，已支持手动四向旋转） |
+| 深度休眠 | `cpuidle` / Suspend-to-RAM | — | 当前 `cpuidle.off=1` 保障稳定 |
+| 蜂窝基带 | `MPSS` (`remoteproc_mpss`) | `/dev/sde4` `modem.mdt/b*` | `#19` DTS 已设为 `okay`（因 `qcom_q6v5_pas=m`，开机不自启） |
+| 温度监测 | 27 路 thermal zone | 内核内置 | **已就绪**（CPU/GPU/WLAN/PMIC 实时温度） |
+
+## 9. Bootloader (`M1971` ABL) 已知特性
 
 - `fastboot boot` 已被禁用（`FAILED (remote: 'unknown command')`）。
 - `fastboot reboot recovery` 会忽略参数并直接重启进 Android。
-- Flyme 启动时会运行 `flash_recovery` 服务，可能将 `/dev/sda13` 还原为官方 recovery。
+- Flyme 启动时会运行 `flash_recovery` 服务，可能将 `/dev/sda13` 还原为官方 recovery（需 Magisk 防还原模块保护）。
 - **进入 Linux 方式**：关机或重启瞬间，**先按住「音量+」不放，再按电源键**，看到企鹅画面后松开。
+- **`重启 Linux` 按钮**：通过 ARM64 `SYS_reboot(RESTART2, "recovery")` 写入 PM8150 PON `mode-recovery = <0x1>`，待真机实测确认魅族 ABL 是否识别。

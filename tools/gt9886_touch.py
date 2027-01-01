@@ -76,6 +76,62 @@ TWO_TAP_MAX_MOVE_PX = 34.0
 SCROLL_STEP_PX = 28.0
 PINCH_STEP_PX = 56.0
 KBD_RECT_FILE = "/tmp/m1973_kbd_rect"
+ROT_RUN_FILE = "/run/m1973_rotation"
+_ROT_CACHE = (0.0, "normal")
+
+
+def get_rotation(now):
+    global _ROT_CACHE
+    ts, rot = _ROT_CACHE
+    if now - ts >= 0.25:
+        rot = "normal"
+        try:
+            with open(ROT_RUN_FILE, "r") as f:
+                v = f.read().strip()
+            if v in ("normal", "left", "right", "inverted"):
+                rot = v
+        except OSError:
+            pass
+        _ROT_CACHE = (now, rot)
+    return rot
+
+
+def map_rotation(rx, ry, rot):
+    """Map raw GT9886 (0..1079, 0..2231) -> (uinput_x, uinput_y, logical_x, logical_y, sw, sh)."""
+    if rot == "left":
+        lx, ly = ry, MAX_X - rx
+        sw, sh = MAX_Y + 1, MAX_X + 1
+        ux = int(round(lx * MAX_X / MAX_Y))
+        uy = int(round(ly * MAX_Y / MAX_X))
+        return max(0, min(MAX_X, ux)), max(0, min(MAX_Y, uy)), lx, ly, sw, sh
+    if rot == "right":
+        lx, ly = MAX_Y - ry, rx
+        sw, sh = MAX_Y + 1, MAX_X + 1
+        ux = int(round(lx * MAX_X / MAX_Y))
+        uy = int(round(ly * MAX_Y / MAX_X))
+        return max(0, min(MAX_X, ux)), max(0, min(MAX_Y, uy)), lx, ly, sw, sh
+    if rot == "inverted":
+        lx, ly = MAX_X - rx, MAX_Y - ry
+        return lx, ly, lx, ly, MAX_X + 1, MAX_Y + 1
+    return rx, ry, rx, ry, MAX_X + 1, MAX_Y + 1
+
+
+def emit_edge_gesture(kind):
+    """Flyme-style non-intrusive edge gestures: back, control center, or show desktop."""
+    try:
+        if kind == "control":
+            subprocess.Popen(["pkill", "-USR1", "-f", "/usr/local/bin/hw_buttons.py"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif kind == "back":
+            env = {"DISPLAY": ":0", "HOME": "/root", "PATH": "/usr/local/bin:/usr/bin:/bin"}
+            subprocess.Popen(["xdotool", "key", "alt+Left"], env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif kind == "home":
+            env = {"DISPLAY": ":0", "HOME": "/root", "PATH": "/usr/local/bin:/usr/bin:/bin"}
+            subprocess.Popen(["xdotool", "key", "ctrl+alt+d"], env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
 
 TOUCH_ADDR = 0x5d
 REG_DOZE_CTRL = 0x30f0
@@ -288,11 +344,14 @@ def main():
     active_slots = {}   # slot_id -> tracking_id
     next_tid = 1
 
-    # Single-finger tap anchor & long-press state (decoupled so 1-2mm thumb hold still triggers right-click!)
+    # Single-finger tap anchor, long-press & Flyme edge-swipe state
     single_active = False
     single_start_t = 0.0
     anchor_x = 0
     anchor_y = 0
+    anchor_lx = 0
+    anchor_ly = 0
+    edge_kind = None
     tap_locked = False
     lp_eligible = False
     long_press_fired = False
@@ -329,7 +388,7 @@ def main():
                 and not long_press_fired
                 and not suppressed_until_all_up
                 and lp_eligible
-                and not point_in_kbd(anchor_x, anchor_y, now)
+                and not point_in_kbd(anchor_lx, anchor_ly, now)
                 and (now - single_start_t) >= LONG_PRESS_SEC
             ):
                 long_press_fired = True
@@ -358,6 +417,9 @@ def main():
                 continue
 
             cur = {}
+            cur_log = {}
+            rot = get_rotation(now)
+            sw_log, sh_log = (MAX_Y + 1, MAX_X + 1) if rot in ("left", "right") else (MAX_X + 1, MAX_Y + 1)
             if cnt > 0:
                 last_touch_t = now
                 try:
@@ -373,10 +435,11 @@ def main():
                     x = data[off + 1] | (data[off + 2] << 8)
                     y = data[off + 3] | (data[off + 4] << 8)
                     w = data[off + 5]
-                    # Clamp edge touches instead of dropping out-of-range coordinates (e.g. x=1080/y=2232)
                     x = max(0, min(MAX_X, x))
                     y = max(0, min(MAX_Y, y))
-                    cur[fid] = (x, y, max(1, min(255, w)))
+                    ux, uy, lx, ly, sw_log, sh_log = map_rotation(x, y, rot)
+                    cur[fid] = (ux, uy, max(1, min(255, w)))
+                    cur_log[fid] = (lx, ly)
 
             n = len(cur)
 
@@ -389,6 +452,7 @@ def main():
                             print(f"GESTURE 2-finger tap right-click ({mx},{my})", flush=True)
                         emit_right_click(pfd, mx, my)
                 single_active = False
+                edge_kind = None
                 tap_locked = False
                 lp_eligible = False
                 long_press_fired = False
@@ -398,7 +462,7 @@ def main():
                 two_ever_more_than_two = False
                 release_all_touch(ufd, active_slots)
             elif n == 2 and not suppressed_until_all_up and not any(
-                point_in_kbd(px, py, now) for px, py, _ in cur.values()
+                point_in_kbd(px, py, now) for px, py in cur_log.values()
             ):
                 pts = list(cur.values())
                 mid_x = (pts[0][0] + pts[1][0]) * 0.5
@@ -466,14 +530,51 @@ def main():
                 elif n == 1:
                     fid = next(iter(cur.keys()))
                     rx, ry, rw = cur[fid]
+                    lx, ly = cur_log[fid]
                     if not single_active:
                         single_active = True
                         single_start_t = now
                         anchor_x, anchor_y = rx, ry
+                        anchor_lx, anchor_ly = lx, ly
                         tap_locked = True
                         lp_eligible = True
                         long_press_fired = False
+                        edge_kind = None
+                        if not point_in_kbd(lx, ly, now):
+                            if ly <= 32 and lx >= sw_log * 0.55:
+                                edge_kind = "top_control"
+                            elif ly >= sh_log - 22 and sw_log * 0.25 <= lx <= sw_log * 0.75:
+                                edge_kind = "bottom_home"
+                            elif lx <= 26 and 120 <= ly <= sh_log - 160:
+                                edge_kind = "left_back"
+                            elif lx >= sw_log - 26 and 120 <= ly <= sh_log - 160:
+                                edge_kind = "right_back"
                     else:
+                        if edge_kind and (now - single_start_t) <= 0.45:
+                            dx_l = lx - anchor_lx
+                            dy_l = ly - anchor_ly
+                            fired = None
+                            if edge_kind == "top_control" and dy_l >= 130 and abs(dx_l) < 90:
+                                fired = "control"
+                            elif edge_kind == "bottom_home" and -dy_l >= 135 and abs(dx_l) < 90:
+                                fired = "home"
+                            elif edge_kind == "left_back" and dx_l >= 120 and abs(dy_l) < 75:
+                                fired = "back"
+                            elif edge_kind == "right_back" and -dx_l >= 120 and abs(dy_l) < 75:
+                                fired = "back"
+                            if fired:
+                                if debug:
+                                    print(f"GESTURE edge {edge_kind} -> {fired}", flush=True)
+                                edge_kind = None
+                                suppressed_until_all_up = True
+                                release_all_touch(ufd, active_slots)
+                                emit_edge_gesture(fired)
+                                try:
+                                    i2c_write(ifd, REG_EVENT, b"\x00")
+                                except OSError:
+                                    pass
+                                time.sleep(poll_sleep(now))
+                                continue
                         dist = math.hypot(rx - anchor_x, ry - anchor_y)
                         if tap_locked and dist <= TAP_DEADZONE_PX:
                             cur[fid] = (anchor_x, anchor_y, rw)

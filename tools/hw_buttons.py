@@ -183,6 +183,89 @@ def read_battery_status():
     return {"pct": pct, "charging": charging, "volts": v}
 
 
+def find_backlight():
+    """Return (dir, brightness, max_brightness, bl_power_path) for real hardware backlight, else None."""
+    for d in sorted(glob.glob("/sys/class/backlight/*")):
+        bp = os.path.join(d, "brightness")
+        mp = os.path.join(d, "max_brightness")
+        if os.path.exists(bp) and os.path.exists(mp):
+            try:
+                cur = int(open(bp).read().strip())
+                mx = max(1, int(open(mp).read().strip()))
+                pp = os.path.join(d, "bl_power")
+                return d, cur, mx, (pp if os.path.exists(pp) else None)
+            except Exception:
+                continue
+    return None
+
+
+def set_backlight_hw(bl_info, brightness=None, bl_power=None):
+    if not bl_info:
+        return False
+    d, _cur, mx, pp = bl_info
+    ok = True
+    if bl_power is not None and pp:
+        try:
+            with open(pp, "w") as f:
+                f.write(str(int(bl_power)))
+        except OSError:
+            ok = False
+    if brightness is not None:
+        val = max(0, min(mx, int(brightness)))
+        try:
+            with open(os.path.join(d, "brightness"), "w") as f:
+                f.write(str(val))
+        except OSError:
+            ok = False
+    return ok
+
+
+def reboot_linux_recovery():
+    """Invoke ARM64 SYS_reboot(RESTART2, 'recovery') so qcom-pon writes mode-recovery=<0x1>."""
+    import ctypes
+    os.sync()
+    libc = ctypes.CDLL(None, use_errno=True)
+    LINUX_REBOOT_MAGIC1 = 0xfee1dead
+    LINUX_REBOOT_MAGIC2 = 672274793
+    LINUX_REBOOT_CMD_RESTART2 = 0xa1b2c3d4
+    SYS_reboot_arm64 = 142
+    rc = libc.syscall(
+        SYS_reboot_arm64,
+        ctypes.c_ulong(LINUX_REBOOT_MAGIC1),
+        ctypes.c_ulong(LINUX_REBOOT_MAGIC2),
+        ctypes.c_uint(LINUX_REBOOT_CMD_RESTART2),
+        ctypes.c_char_p(b"recovery\x00"),
+    )
+    if rc != 0:
+        # Fallback if syscall fails (e.g. non-root)
+        subprocess.Popen(["sh", "-c", "sync; /sbin/reboot -f || /bin/busybox reboot -f"])
+
+
+def read_wifi_short_status():
+    ifaces = [n for n in os.listdir("/sys/class/net") if n.startswith(("wl", "wlan"))] if os.path.isdir("/sys/class/net") else []
+    if not ifaces:
+        return "驱动适配中"
+    try:
+        out = subprocess.check_output(
+            ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"], text=True, stderr=subprocess.DEVNULL, timeout=2
+        )
+        for ln in out.splitlines():
+            if ln.startswith("yes:"):
+                ssid = ln.split(":", 1)[1].strip()
+                return ssid[:10] if ssid else "已连接"
+    except Exception:
+        pass
+    return "点此连接"
+
+
+def read_rotation_label():
+    try:
+        v = open("/run/m1973_rotation").read().strip()
+    except OSError:
+        v = "normal"
+    return {"normal": "当前竖屏", "left": "横屏 (左)", "right": "横屏 (右)", "inverted": "倒置 180°"}.get(v, "当前竖屏")
+
+
 def read_telemetry():
     # Live honest telemetry (never fakes missing sensors)
     ram_txt = "--"
@@ -237,6 +320,9 @@ def read_telemetry():
 
 
 def run_ui():
+    import signal
+    # Ignore SIGUSR1 during GTK/Cairo import so an early Dock tap never terminates the daemon
+    signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     import cairo
     import gi
     gi.require_version("Gtk", "3.0")
@@ -316,9 +402,43 @@ def run_ui():
         background-color: #1F1F24;
         border-color: #3A3A42;
     }
+    button.tile-power {
+        background-color: #1A1110;
+        border-color: #46231D;
+        color: #ECEBE6;
+        font-family: "Noto Sans CJK SC", sans-serif;
+        font-size: 29px;
+        font-weight: 600;
+        border-radius: 20px;
+        padding: 20px 22px;
+        box-shadow: none;
+        text-shadow: none;
+    }
     button.tile-power:hover, button.tile-power:active {
-        background-color: #211311;
-        border-color: #7D3226;
+        background-color: #2A1613;
+        border-color: #C84B31;
+    }
+    scale.bl-scale trough {
+        min-height: 14px;
+        border-radius: 7px;
+        background-color: #1E1E24;
+    }
+    scale.bl-scale highlight {
+        min-height: 14px;
+        border-radius: 7px;
+        background-color: #ECEBE6;
+    }
+    scale.bl-scale slider {
+        min-width: 34px;
+        min-height: 34px;
+        border-radius: 17px;
+        background-color: #FFFFFF;
+        border: 1px solid #3A3A44;
+    }
+    label.bl-cap {
+        color: #8E8D88;
+        font-family: "Noto Sans CJK SC", sans-serif;
+        font-size: 21px;
     }
     button.bar-btn {
         background-color: #141417;
@@ -429,7 +549,46 @@ def run_ui():
                 cr.arc_negative(cx + 8.0, cy - 3.0, 10.5, math.radians(280), math.radians(82))
                 cr.close_path()
                 cr.stroke()
+            elif kind == "wifi":
+                for rad in (15.5, 9.8, 4.2):
+                    cr.new_sub_path()
+                    cr.arc(cx, cy + 9.0, rad, math.radians(225), math.radians(315))
+                    cr.stroke()
+                cr.arc(cx, cy + 9.5, 1.8, 0, 2 * math.pi)
+                cr.fill()
+            elif kind == "rotate":
+                x0, y0, w, h, r = cx - 10.0, cy - 13.0, 16.0, 24.0, 3.0
+                cr.new_sub_path()
+                cr.arc(x0 + w - r, y0 + r, r, -math.pi / 2, 0)
+                cr.arc(x0 + w - r, y0 + h - r, r, 0, math.pi / 2)
+                cr.arc(x0 + r, y0 + h - r, r, math.pi / 2, math.pi)
+                cr.arc(x0 + r, y0 + r, r, math.pi, 3 * math.pi / 2)
+                cr.close_path()
+                cr.stroke()
+                cr.arc(cx + 4.0, cy + 1.0, 14.0, math.radians(-30), math.radians(65))
+                cr.stroke()
+            elif kind == "reboot_linux":
+                # Clean circular reload arrow + subtle inner center dot (stay in Linux)
+                cr.arc(cx, cy, 13.2, math.radians(-55), math.radians(235))
+                cr.stroke()
+                ax = cx + 13.2 * math.cos(math.radians(-55))
+                ay = cy + 13.2 * math.sin(math.radians(-55))
+                cr.move_to(ax - 7.2, ay - 1.1)
+                cr.line_to(ax + 0.7, ay + 1.4)
+                cr.line_to(ax - 1.1, ay - 6.6)
+                cr.stroke()
+                cr.arc(cx, cy, 2.8, 0, 2 * math.pi)
+                cr.fill()
             elif kind == "reboot":
+                # Clean horizontal return/switch arrow (switch back to Flyme)
+                cr.move_to(cx - 13.0, cy - 5.5)
+                cr.line_to(cx + 12.0, cy - 5.5)
+                cr.line_to(cx + 5.5, cy - 11.8)
+                cr.stroke()
+                cr.move_to(cx + 13.0, cy + 5.5)
+                cr.line_to(cx - 12.0, cy + 5.5)
+                cr.line_to(cx - 5.5, cy + 11.8)
+                cr.stroke()
                 # Circular arrow
                 cr.arc(cx, cy, 13.2, math.radians(-55), math.radians(235))
                 cr.stroke()
@@ -451,7 +610,15 @@ def run_ui():
         da.connect("draw", on_draw)
         return da
 
-    state = {"toast_timer": None, "blackout": None, "blackout_at": 0.0, "menu": None, "vol": read_volume()}
+    state = {
+        "toast_timer": None,
+        "blackout": None,
+        "blackout_at": 0.0,
+        "saved_bl": None,
+        "hw_sleep": False,
+        "menu": None,
+        "vol": read_volume(),
+    }
 
     # Toast HUD pill
     toast = Gtk.Window(type=Gtk.WindowType.POPUP)
@@ -538,6 +705,17 @@ def run_ui():
         if state["blackout"] is not None:
             if time.monotonic() - state.get("blackout_at", 0.0) < 0.35:
                 return
+            if state.get("hw_sleep"):
+                bl = find_backlight()
+                subprocess.call(["xset", "dpms", "force", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if bl is not None:
+                    restore_val = state.get("saved_bl")
+                    if restore_val is None or restore_val < max(64, bl[2] // 10):
+                        restore_val = max(128, bl[2] // 2)
+                    set_backlight_hw(bl, brightness=restore_val, bl_power=0)
+                state["hw_sleep"] = False
+                state["saved_bl"] = None
+                time.sleep(0.06)
             state["blackout"].destroy()
             state["blackout"] = None
 
@@ -545,8 +723,7 @@ def run_ui():
         close_menu()
         toast.hide()
         if state["blackout"] is not None:
-            state["blackout"].destroy()
-            state["blackout"] = None
+            wake_blackout()
             return
         sw = screen.get_width() if screen is not None else 1080
         sh = screen.get_height() if screen is not None else 2232
@@ -584,6 +761,18 @@ def run_ui():
         win.present()
         state["blackout"] = win
 
+        # Real hardware screen-off when /sys/class/backlight/* exists (system stays 100% alive!)
+        bl = find_backlight()
+        if bl is not None:
+            state["saved_bl"] = bl[1] if bl[1] > 0 else max(128, bl[2] // 2)
+            state["hw_sleep"] = True
+            set_backlight_hw(bl, brightness=0, bl_power=4)
+            subprocess.Popen(["xset", "dpms", "force", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print("[hw-btn] TRUE hardware screen-off (bl_power=4 + DPMS off; system active)", flush=True)
+        else:
+            state["hw_sleep"] = False
+            print("[hw-btn] OLED #000000 blackout fallback (no /sys/class/backlight yet)", flush=True)
+
     def make_tile(icon_kind, color_rgb, bg_rgb, title, sub, css_cls, cb):
         btn = Gtk.Button()
         btn.get_style_context().add_class("tile")
@@ -617,13 +806,16 @@ def run_ui():
         win.set_keep_above(True)
         win.set_skip_taskbar_hint(True)
         win.set_position(Gtk.WindowPosition.CENTER)
-        win.set_size_request(948, -1)
+        sw = screen.get_width() if screen is not None else 1080
+        sh = screen.get_height() if screen is not None else 2232
+        is_land = sw > sh
+        win.set_size_request(min(sw - 120, 1180) if is_land else 960, -1)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        root.set_margin_start(36)
-        root.set_margin_end(36)
-        root.set_margin_top(32)
-        root.set_margin_bottom(32)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14 if is_land else 16)
+        root.set_margin_start(32)
+        root.set_margin_end(32)
+        root.set_margin_top(24 if is_land else 30)
+        root.set_margin_bottom(24 if is_land else 28)
 
         # Header
         hdr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -644,33 +836,75 @@ def run_ui():
             chips.pack_start(cl, False, False, 0)
         root.pack_start(chips, False, False, 2)
 
+        # Real hardware brightness slider (only shown live when /sys/class/backlight/* exists)
+        bl_info = find_backlight()
+        if bl_info is not None:
+            bl_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+            bl_lbl = Gtk.Label(label="亮度")
+            bl_lbl.get_style_context().add_class("bl-cap")
+            bl_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 100, 1)
+            bl_scale.get_style_context().add_class("bl-scale")
+            bl_scale.set_draw_value(False)
+            bl_scale.set_hexpand(True)
+            bl_scale.set_value(max(1, min(100, int(round(bl_info[1] * 100.0 / bl_info[2])))))
+
+            def on_bl_change(_w, info=bl_info):
+                val = max(1, min(info[2], int(round(bl_scale.get_value() * info[2] / 100.0))))
+                set_backlight_hw(info, brightness=val, bl_power=0)
+
+            bl_scale.connect("value-changed", on_bl_change)
+            bl_row.pack_start(bl_lbl, False, False, 0)
+            bl_row.pack_start(bl_scale, True, True, 0)
+            root.pack_start(bl_row, False, False, 0)
+        else:
+            bl_hint = Gtk.Label(label="亮度调节需加载 msm_drm + sofef00m 面板驱动")
+            bl_hint.get_style_context().add_class("bl-cap")
+            bl_hint.set_halign(Gtk.Align.CENTER)
+            root.pack_start(bl_hint, False, False, 0)
+
         sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
         sep.get_style_context().add_class("sheet-sep")
         root.pack_start(sep, False, False, 0)
 
-        # Tactile 2x2 action grid
+        # Flyme-inspired OLED 3x2 (or 2x3 portrait) Control Grid
         grid = Gtk.Grid()
-        grid.set_row_spacing(14)
-        grid.set_column_spacing(14)
+        grid.set_row_spacing(12)
+        grid.set_column_spacing(12)
         grid.set_column_homogeneous(True)
         grid.set_row_homogeneous(True)
 
         FG_INK = (0.925, 0.922, 0.902)   # #ECEBE6 warm off-white
         BG_MED = (0.114, 0.114, 0.129)   # #1D1D21 matte graphite
-        FG_VERM = (0.784, 0.294, 0.192)  # #C84B31 Leica vermilion (power only)
-        BG_VERM = (0.145, 0.086, 0.078)  # #251614 dark vermilion medallion
 
+        sleep_title = "硬件息屏" if bl_info is not None else "纯黑息屏"
+        sleep_sub = "关闭面板·后台活跃" if bl_info is not None else "点按或按键唤醒"
+
+        t_sleep = make_tile(
+            "sleep", FG_INK, BG_MED,
+            sleep_title, sleep_sub, "tile-sleep",
+            enter_blackout,
+        )
+        t_wifi = make_tile(
+            "wifi", FG_INK, BG_MED,
+            "Wi-Fi", read_wifi_short_status(), "tile-wifi",
+            lambda *_: (close_menu(), subprocess.Popen(["/usr/local/bin/wifi_settings.sh"])),
+        )
+        t_rot = make_tile(
+            "rotate", FG_INK, BG_MED,
+            "显示与旋转", read_rotation_label(), "tile-rotate",
+            lambda *_: (close_menu(), subprocess.Popen(["/usr/local/bin/m1973-display.py"])),
+        )
         t_osk = make_tile(
             "osk", FG_INK, BG_MED,
             "触控键盘", "唤起 / 隐藏", "tile-osk",
             lambda *_: (close_menu(), toggle_osk()),
         )
-        t_sleep = make_tile(
-            "sleep", FG_INK, BG_MED,
-            "纯黑息屏", "点按或按键唤醒", "tile-sleep",
-            enter_blackout,
-        )
-        def do_reboot(*_):
+
+        def do_reboot_linux(*_):
+            close_menu()
+            threading.Thread(target=reboot_linux_recovery, daemon=True).start()
+
+        def do_reboot_flyme(*_):
             close_menu()
             subprocess.Popen(["sh", "-c", "sync; /sbin/reboot -f || /bin/busybox reboot -f || echo b > /proc/sysrq-trigger"])
 
@@ -678,27 +912,35 @@ def run_ui():
             close_menu()
             subprocess.Popen(["sh", "-c", "sync; /sbin/poweroff -f || /bin/busybox poweroff -f || echo o > /proc/sysrq-trigger"])
 
-        t_reboot = make_tile(
+        t_reboot_linux = make_tile(
+            "reboot_linux", FG_INK, BG_MED,
+            "重启 Linux", "经 recovery 模式", "tile-reboot-linux",
+            do_reboot_linux,
+        )
+        t_reboot_flyme = make_tile(
             "reboot", FG_INK, BG_MED,
-            "重启回 Flyme", "长按音量+进 Linux", "tile-reboot",
-            do_reboot,
+            "重启 Flyme", "返回安卓系统", "tile-reboot",
+            do_reboot_flyme,
         )
-        t_power = make_tile(
-            "power", FG_VERM, BG_VERM,
-            "关机", "Power Off", "tile-power",
-            do_poweroff,
-        )
-        grid.attach(t_osk, 0, 0, 1, 1)
-        grid.attach(t_sleep, 1, 0, 1, 1)
-        grid.attach(t_reboot, 0, 1, 1, 1)
-        grid.attach(t_power, 1, 1, 1, 1)
+
+        tiles = [t_sleep, t_wifi, t_rot, t_osk, t_reboot_linux, t_reboot_flyme]
+        cols = 3 if is_land else 2
+        for idx, tile in enumerate(tiles):
+            grid.attach(tile, idx % cols, idx // cols, 1, 1)
         root.pack_start(grid, False, False, 2)
 
-        # Quick safe window close (replaces tiny x buttons on top bar!)
+        # Bottom action row: Close active window | Power Off (vermilion accent ONLY here!)
+        act_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        act_row.set_homogeneous(True)
         b_close = Gtk.Button(label="关闭当前窗口")
         b_close.get_style_context().add_class("bar-btn")
         b_close.connect("clicked", close_active_win)
-        root.pack_start(b_close, False, False, 0)
+        b_power = Gtk.Button(label="关机")
+        b_power.get_style_context().add_class("tile-power")
+        b_power.connect("clicked", do_poweroff)
+        act_row.pack_start(b_close, True, True, 0)
+        act_row.pack_start(b_power, True, True, 0)
+        root.pack_start(act_row, False, False, 0)
 
         b_cancel = Gtk.Button(label="取消")
         b_cancel.get_style_context().add_class("bar-cancel")

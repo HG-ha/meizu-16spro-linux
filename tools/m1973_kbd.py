@@ -307,6 +307,7 @@ class CanvasKeyboard:
         self.win.show_all()
 
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, self._on_toggle_sig)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, self._on_relayout_sig)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._on_term)
 
         if "--hidden" in sys.argv:
@@ -352,6 +353,12 @@ class CanvasKeyboard:
         self.win.resize(kw, kh)
         self._geom = (kx, ky, kx + kw, ky + kh)
         self._write_rect_file(self.visible)
+
+    def _on_relayout_sig(self, *_):
+        self._position_window()
+        self._rebuild_layout()
+        self.da.queue_draw()
+        return True
 
     def _on_toggle_sig(self, *_):
         if self.visible:

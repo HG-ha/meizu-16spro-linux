@@ -38,7 +38,18 @@ docker run --rm --platform linux/arm64 \
       git clone --depth 1 --branch v7.4 https://github.com/torvalds/linux.git /work/linux-src
     fi
 
-    echo "[3/5] Injecting m1973 DTS and config..."
+    echo "[3/5] Injecting m1973 patches, DTS and config..."
+    if [ -d /repo/patches ]; then
+      for p in /repo/patches/*.patch; do
+        [ -f "$p" ] || continue
+        if git -C /work/linux-src apply --reverse --check "$p" >/dev/null 2>&1; then
+          echo "  patch already applied: $(basename "$p")"
+        else
+          echo "  applying patch: $(basename "$p")"
+          git -C /work/linux-src apply "$p"
+        fi
+      done
+    fi
     cp /repo/dts/sm8150-meizu-m1973.dts /work/linux-src/arch/arm64/boot/dts/qcom/sm8150-meizu-m1973.dts
     if ! grep -q "sm8150-meizu-m1973.dtb" /work/linux-src/arch/arm64/boot/dts/qcom/Makefile; then
       echo "dtb-\$(CONFIG_ARCH_QCOM) += sm8150-meizu-m1973.dtb" >> /work/linux-src/arch/arm64/boot/dts/qcom/Makefile
@@ -51,11 +62,13 @@ docker run --rm --platform linux/arm64 \
       cp /repo/config/m1973.config /work/.last_m1973.config
     fi
 
-    echo "[4/5] Compiling native ARM64 Linux v7.4 with $(nproc) cores..."
+    echo "[4/5] Compiling native ARM64 Linux v7.4 (Image.gz, DTB, modules) with $(nproc) cores..."
     ccache -M 8G >/dev/null
     export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-HG-ha}"
     export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-meizu-16spro}"
-    make -C /work/linux-src -j"$(nproc)" CC="ccache gcc" Image.gz qcom/sm8150-meizu-m1973.dtb
+    make -C /work/linux-src -j"$(nproc)" CC="ccache gcc" Image.gz modules qcom/sm8150-meizu-m1973.dtb
+    rm -rf /repo/out/modules
+    make -C /work/linux-src modules_install INSTALL_MOD_PATH=/repo/out/modules INSTALL_MOD_STRIP=1 >/dev/null
     ccache -s | head -n 12
 
     echo "[5/5] Building initramfs and packing boot-meizu-m1973-linux.img..."

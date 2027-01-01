@@ -941,6 +941,21 @@ xfconf-query -c xfwm4 -p /general/margin_bottom -n -t int -s 140
 xfconf-query -c xfwm4 -p /general/margin_left -n -t int -s 24
 xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s 24
 xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/power-button-action -n -t uint -s 3 2>/dev/null || true
+xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/inactivity-on-ac -n -t uint -s 0 2>/dev/null || true
+xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/inactivity-on-battery -n -t uint -s 0 2>/dev/null || true
+xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/dpms-enabled -n -t bool -s false 2>/dev/null || true
+xfconf-query -c xfce4-keyboard-shortcuts -p /xfwm4/custom/'<Primary><Alt>d' -n -t string -s "show_desktop_key" 2>/dev/null || true
+
+# Clean up dead/missing desktop launchers so Applications menu never shows broken icons
+mkdir -p /root/.local/share/applications
+if [ ! -x /usr/local/bin/chrome ]; then
+    for dead in chromium.desktop xfce4-web-browser.desktop m1973-chrome.desktop; do
+        printf '[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nHidden=true\n' > "/root/.local/share/applications/$dead"
+    done
+fi
+if [ ! -x /usr/bin/thunderbird ] && [ ! -x /usr/bin/claws-mail ]; then
+    printf '[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nHidden=true\n' > /root/.local/share/applications/xfce4-mail-reader.desktop
+fi
 
 # 6. Top bar: frameless OLED typography (∷ 应用 | grouped tasklist | spacer | symbolic tray | clock)
 pkill xfce4-panel 2>/dev/null || true

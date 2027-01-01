@@ -14,17 +14,23 @@
 - [x] `LinuxBoot.apk` v2.1（检测/备份/SHA-256 刷入/部署 `cache`/Magisk 防还原/一键重置/一键还原）+ PC `install-linux.ps1`
 - [x] M4 Mac 缓存编译镜像 `m1973-builder:24.04`（增量构建 **~4 秒**）
 
-## Phase 2 — 无线联网与体验完善（进行中 🚧）
+## Phase 2 — 无线联网、真息屏与 Flyme 交互适配（进行中 🚧）
 - [x] 迁移 `rmtfs_mem` 到 `0x9fa00000`（`qcom,use-guard-pages`），`/dev/qcom_rmtfs_mem1` 正常就绪
-- [x] `udevadm trigger --subsystem-match=block` + `modem.mdt` 成功启动并完成 `ath10k_snoc` QMI 握手（`chip_id 0x30224`）
-- [ ] 修复 `WCSS_WLAN1_GDSCR.PWR_ON` 超时与 `CCPM: SRPLL lock failed`（配合 `qrtr-ns` 与电源/时钟核查），点亮 `wlan0`
-- [ ] 排查 `WCN3990` Cherokee 蓝牙 `hci0` `0xfc00 tx timeout`
-- [ ] 实测 `misc` BCB 或 `kexec` 实现无需按「音量+」的「重启进 Linux」按钮
+- [x] 403 PPI DPI/字号适配、系统级 `Meizu-OLED-Dark` 深色主题、`~ › ` 极简 Bash 提示符、单指防抖与键盘多删/卡死彻底修复
+- [x] 顶部状态栏实时电量 % 与光学对齐 Cairo 电池图标
+- [x] Flyme 风格控制中心（硬件亮度滑块/动态硬件息屏与纯黑回退、Wi-Fi、旋转、键盘、分离「重启 Linux」与「重启 Flyme」、关闭当前窗口、关机）
+- [x] 极简 OLED 设置套件（自动扫描 Wi-Fi 面板、蓝牙/声音诚实状态入口、显示与旋转面板、关于本机实时硬件矩阵）及隐藏失效应用图标
+- [x] 四向横竖屏旋转控制器 `m1973-rotate`、`gt9886_touch.py` 旋转坐标映射与边缘手势（侧滑返回 / 右上角下拉控制中心 / 底部上滑回桌面）、`m1973_kbd.py` `SIGUSR2` 横屏自适应
+- [x] 打包 `#19` 内核（`sofef00m-m1973` CMD 模式 AMOLED 补丁 + `wcn3990-pmu` DTS + 全套 `=m` 安全模块化）及 `262.25 MiB` `xz` SquashFS（含 43 个闭包 `.ko` 与 `xrandr`/`xinput`/`xdpyinfo`/`kmod`）
+- [ ] 在 `#19` 上实机 `modprobe` 验证 `msm_drm` + `panel-samsung-sofef00` 真实硬件息屏 (`0x28`/`0x10`) 与 `0..1023` 背光调节
+- [ ] 在 `#19` 上实机验证 `qcom_q6v5_pas` + `ath10k_snoc`（`wlan0` 扫描联网）与 `wcn3990-pmu` 蓝牙 `hci0`
+- [ ] 实机验收 `重启 Linux`（`SYS_reboot(RESTART2, "recovery")` -> PM8150 PON `mode-recovery = <0x1>`）
 - [ ] 实机运行 `dockerd` 容器验证
-- [ ] 可选：为重度用户提供独立 `LABEL=m1973-linux` ext4 分区完整 Chrome + Docker 持久化脚本
 
-## Phase 3 — 原生显示与外设完善（规划中 ⏳）
-- [ ] 接入主线 `panel-samsung-sofef00` DRM 驱动（硬件背光与屏幕旋转）
-- [ ] 接入 Adreno 640 (`msm` DRM / `freedreno` Mesa) 硬件加速
-- [ ] 音频 (`cs48l32`) 与 `pm8150b` 电量百分比/充电器 `power_supply`
+## Phase 3 — 原生外设完善（规划中 ⏳）
+- [ ] 将验证通过的 `msm_drm` + `sofef00m` 切为 `=y`，配合 `modesetting` 实现免重启瞬时 XRandR 旋转
+- [ ] 接入 Adreno 640 (`freedreno` Mesa) 与 Venus 视频硬解
+- [ ] 音频（双 **Cirrus `CS35L41`** + `AQT1000` + `WSA881x` + `ADSP`）与 `PM8150B` 标准 Fuel Gauge / `SMB1390` 快充
+- [ ] 接入 `SLPI` 加速度传感器实现重力自动旋转
+- [ ] 线性马达（`AW8697`）、屏下指纹（`QBT1000`/`goodix`）、NFC（`PN544`）、相机/闪光灯与 `cpuidle` 深度休眠
 - [ ] 将 `gt9886` 触控迁入主线内核 IRQ 驱动

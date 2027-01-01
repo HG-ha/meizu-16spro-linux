@@ -32,17 +32,27 @@ chroot /mnt/alpine /usr/local/bin/rice_desktop.sh
 chroot /mnt/alpine /usr/bin/python3 /usr/local/bin/hw_buttons.py >/tmp/hw_buttons.log 2>&1 &
 ```
 
-## 3. 触控键盘与实体按键
+## 3. 触控键盘、边缘手势与实体按键
 
 | 操作 | 效果 |
 | :--- | :--- |
-| 点击底部 Dock **键盘图标** | 唤起 / 隐藏 **Onboard** 暗色触控键盘（`Compact` 布局，含 `Ctrl`/`Alt`/`Esc`/`Tab`/方向键） |
-| 同时按下 **音量+ & 音量-** | 快捷切换 Onboard 触控键盘 |
-| 短按 **电源键** | 打开 OLED 电源菜单（键盘 / 纯黑息屏防烧屏 / 重启 / 关机） |
-| 按 **音量+ / 音量-** | 调节软件音量（0–100%）并弹出顶部 HUD 提示条 |
-| 长按 **电源键 10s** | PMIC 硬件强制复位（重启回手机系统） |
+| 点击输入框 / 底部 Dock **键盘图标** / **音量+ & 音量-** | 自动或手动唤起 / 隐藏自研微信风暗色拼音触控键盘（支持上滑输符号、横竖屏自适应） |
+| 短按 **电源键** | 硬件息屏（加载 `msm_drm` 后自动走 `bl_power=4` + DPMS off，后台保持运行）；否则纯黑 OLED 息屏 |
+| 长按 **电源键 (≥0.65s)** / Dock **电源图标** / **右上角下拉** | 打开 Flyme 风格控制中心（亮度/息屏/Wi-Fi/旋转/键盘/重启 Linux/重启 Flyme/关闭窗口/关机） |
+| **左/右边缘向内滑动** | 返回上一页（`Alt+Left`） |
+| **底部居中向上滑动** | 显示桌面（`Ctrl+Alt+D`） |
+| 单指轻点 / 长按 / 双指拖动 / 双指捏合 | 打开 / 右键菜单 / 自然滚动 / 终端及应用内缩放 |
+| 按 **音量+ / 音量-** | 调节目标音量（0–100%）并弹出顶部 HUD 提示条（息屏状态下立刻亮屏） |
+| 长按 **电源键 10s** | PMIC 硬件强制复位 |
 
-> 说明：当前使用 `simple-framebuffer` 时，硬件屏幕背光 PWM 尚未接管；菜单中的「OLED 息屏」通过全屏纯黑窗口关闭 AMOLED 像素发光，点击屏幕或再按电源键即可瞬间唤醒。
+## 4. 内置设置工具与驱动模块测试
+
+- **`Wi-Fi 与网络设置`**（`/usr/local/bin/wifi_settings.sh`）：检测到 `wlan*` 后自动扫描连接；未就绪时诚实提示。
+- **`显示与屏幕旋转`**（`/usr/local/bin/m1973-display.py`）：支持四向切换（`normal`/`left`/`right`/`inverted`），同步壁纸、触控坐标映射与键盘布局；`msm_drm` 就绪后支持免重启 XRandR 瞬时旋转与真实亮度滑块。
+- **`关于本机`**（`/usr/local/bin/m1973-about.py`）：动态探测内核、内存、显示、背光、Wi-Fi、蓝牙、电池与各外设状态。
+- **`#19` 内核安全模块测试命令**（开机默认不自动加载，避免影响早期显示与 USB 调试）：
+  - 显示：`modprobe panel-samsung-sofef00 && modprobe dispcc-sm8250 && modprobe qcom-refgen-regulator && modprobe msm`
+  - Wi-Fi：`qrtr-ns -f & rmtfs -r -P -s & tqftpserv & modprobe qcom_q6v5_pas && modprobe ath10k_snoc`
 
 ## 4. 常见排错
 
