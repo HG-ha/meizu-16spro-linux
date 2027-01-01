@@ -743,7 +743,10 @@ window.xfce4-panel,
 }
 
 #clock-button {
+    margin-left: 0px;
     margin-right: 68px;
+    padding-left: 0px;
+    padding-right: 8px;
 }
 
 #clock-button label {

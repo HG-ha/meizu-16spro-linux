@@ -824,11 +824,12 @@ def run_ui():
         pass
 
     def draw_battery_pixbuf(pct, charging):
+        # 48x48 OLED canvas; libsystray scales to 38px centered inside the 96px top bar.
+        # Shift vertical center down slightly so battery icon shares optical center y=51.5 with #clock-button!
         sz = 48
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sz, sz)
         cr = cairo.Context(surf)
         cr.set_antialias(cairo.ANTIALIAS_BEST)
-        # Pure OLED #000000 background so non-composited XEmbed tray never shows gray box
         cr.set_source_rgb(0.0, 0.0, 0.0)
         cr.paint()
 
@@ -836,7 +837,7 @@ def run_ui():
         rim_col = (0.784, 0.294, 0.192) if low else (0.925, 0.922, 0.902)
         fill_col = (0.498, 0.659, 0.525) if charging else rim_col
 
-        bx, by, bw, bh, br = 4.0, 13.0, 35.0, 22.0, 4.5
+        bx, by, bw, bh, br = 3.0, 15.0, 38.0, 27.0, 5.2
         cr.new_sub_path()
         cr.arc(bx + bw - br, by + br, br, -math.pi / 2, 0)
         cr.arc(bx + bw - br, by + bh - br, br, 0, math.pi / 2)
@@ -844,32 +845,32 @@ def run_ui():
         cr.arc(bx + br, by + br, br, math.pi, 3 * math.pi / 2)
         cr.close_path()
         cr.set_source_rgb(*rim_col)
-        cr.set_line_width(2.5)
+        cr.set_line_width(3.0)
         cr.stroke()
 
         # Positive terminal nub
         cr.set_source_rgb(*rim_col)
-        cr.rectangle(41.2, 19.0, 3.2, 10.0)
+        cr.rectangle(43.0, 22.5, 3.6, 12.0)
         cr.fill()
 
         # Proportional inner charge bar
-        fw = max(2.5, 26.6 * (pct / 100.0))
+        fw = max(3.0, 29.0 * (pct / 100.0))
         cr.set_source_rgb(*fill_col)
-        cr.rectangle(8.2, 17.2, fw, 13.6)
+        cr.rectangle(7.5, 19.5, fw, 18.0)
         cr.fill()
 
         if charging:
-            # Crisp high-contrast charging bolt
+            # Crisp high-contrast charging bolt centered on (22.0, 28.5)
             cr.set_source_rgb(0.0, 0.0, 0.0)
-            cr.set_line_width(4.2)
+            cr.set_line_width(4.6)
             cr.set_line_join(cairo.LINE_JOIN_ROUND)
-            cr.move_to(23.5, 14.5)
-            cr.line_to(17.5, 24.5)
-            cr.line_to(23.0, 24.5)
-            cr.line_to(19.5, 33.5)
+            cr.move_to(24.2, 17.5)
+            cr.line_to(17.8, 28.8)
+            cr.line_to(23.8, 28.8)
+            cr.line_to(19.8, 39.5)
             cr.stroke_preserve()
             cr.set_source_rgb(1.0, 1.0, 1.0)
-            cr.set_line_width(2.0)
+            cr.set_line_width(2.2)
             cr.stroke()
 
         return Gdk.pixbuf_get_from_surface(surf, 0, 0, sz, sz)
@@ -890,7 +891,7 @@ def run_ui():
                     batt_tray["last_sig"] = sig
             except Exception:
                 pass
-        fmt = f"{pct}%%   %H:%M"
+        fmt = f"{pct}%%  %H:%M"
         inject_dbus_env()
         cur_fmt = ""
         try:
