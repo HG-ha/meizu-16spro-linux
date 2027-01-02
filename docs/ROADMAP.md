@@ -26,8 +26,8 @@
 - [x] 实机验收 `重启 Linux`（`SYS_reboot(RESTART2, "recovery")` -> PM8150 PON `mode-recovery = <0x1>`，**8 秒**直回 Linux）
 - [x] 实机打通 **`WCN3998` 蓝牙 5.0（`hci0`）**：`crbtfw21.tlv/crnv21.bin` → `qca/crbtfw01.tlv/crnv01.bin`、启动后重绑 `serial0-0` 完成 `QCA setup on UART is completed`、`menu mgmt` 写入基于 `serialno` 派生的稳定 LAA MAC 并实测实时扫描周边 BT/BLE 设备
 - [x] 完成 `start_services.sh` / `extract_firmware.sh` / `hw_buttons.py` / `rice_desktop.sh` 自动化集成（`--preseed` 预置 XFCE4 XML + 屏蔽 `nm-applet`/`blueman` 早启 + 自动加载 `msm_drm` + 纯 `modesetting` + `monitorDSI-1` 壁纸 + 直接 `fb0/blank=4/0` 真息屏 + 自动初始化蓝牙 5.0）
-- [x] 完成 `m1973-lite.sqfs` 最终重打包落盘 `/dev/sda14`（`262.26 MiB`，`201.5 MiB` 可用，SHA-256 `c88593c05bd46d28c859aac85984075a87f72b0751ab09d6de42fd9c01f483fa`）及**冷重启端到端验收 ✅**（首帧 `panel-1=96px` / `panel-2=128px`、`DSI-1`、`ae94000.dsi.0` 亮度滑块与 `fb0/blank=4/0` 硬件息屏、`WCN3998` 蓝牙 5.0 `8A:C1:BD:3A:32:18` 实时扫描、`m1973-rotate` 横竖屏切换、英文键盘 X11 keysym 特殊符号全通过）
-- [ ] 下次重打包顺带纳入 `xfce4-terminal.xml`（修复冷启动终端默认宽度偏窄问题）
+- [x] 完成 `m1973-lite.sqfs` 最终重打包落盘 `/dev/sda14`（`262.26 MiB`，`201.5 MiB` 可用，SHA-256 `34236ef444b9f8733e167900e66f95190016ebc6c3d7b4f7d618490459153b5b`）及**冷重启端到端验收 ✅**（首帧 `panel-1=96px` / `panel-2=128px`、`DSI-1`、`ae94000.dsi.0` 亮度滑块与 `fb0/blank=4/0` 硬件息屏、`WCN3998` 蓝牙 5.0 `8A:C1:BD:3A:32:18` 实时扫描、`m1973-rotate` 横竖屏切换与触控矩阵对齐、英文键盘 X11 keysym 特殊符号、终端不误弹键盘全通过）
+- [ ] 下次重打包移除 `rice_desktop.sh` 启动终端时的 `--geometry=56x23+36+122`（让其直接沿用 `xfce4-terminal.xml` 的 `54x22+40+120` 宽窗口）
 - [ ] 修复 `WCN3998` `wlan_process` `WCSS_WLAN1_GDSCR.PWR_ON` 超时 / `CCPM: SRPLL lock failed`（46 个 QMI 服务与 `chip_id 0x30224` 已打通，需 Mac 构建机配合检查 DTS/内核 `qcom,wcn3998` 与 `vdd-0.8-cx-mx` 供电时序）
 - [ ] 实机运行 `dockerd` 容器验证
 

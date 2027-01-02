@@ -44,7 +44,7 @@ set_xfconf_uint() {
 if [ "$MODE" = "--post" ]; then
     # Post-session launcher only (panel/wm/desktop already started with preseeded XML!)
     if ! pgrep -x xfce4-terminal >/dev/null 2>&1; then
-        xfce4-terminal --working-directory=/root --default-working-directory=/root --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=56x23+36+122 -e "/bin/bash -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec /bin/bash -i'" >/dev/null 2>&1 &
+        xfce4-terminal --working-directory=/root --default-working-directory=/root --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "/bin/bash -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec /bin/bash -i'" >/dev/null 2>&1 &
     fi
     if ls /sys/class/net/wl* >/dev/null 2>&1; then
         if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
@@ -1527,7 +1527,7 @@ xfdesktop --display=:0 >/dev/null 2>&1 &
 xfce4-panel >/dev/null 2>&1 &
 sleep 1.2
 xfdesktop --reload >/dev/null 2>&1 || true
-xfce4-terminal --working-directory=/root --default-working-directory=/root --show-borders --title="$OS_NAME · $OS_AUTHOR" --geometry=56x23+36+122 -e "$SHELL_BIN -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec $SHELL_BIN -i'" >/dev/null 2>&1 &
+xfce4-terminal --working-directory=/root --default-working-directory=/root --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "$SHELL_BIN -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec $SHELL_BIN -i'" >/dev/null 2>&1 &
 
 # Conditional nm-applet: only launch when a real wireless iface (wlan*) exists,
 # avoiding the jarring red-X wired icon mistaken for VPN!
