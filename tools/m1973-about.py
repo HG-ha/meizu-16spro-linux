@@ -46,6 +46,22 @@ def probe_hardware():
     has_bl = bool(glob.glob("/sys/class/backlight/*/brightness"))
     has_drm_msm = any("ae01000" in os.path.realpath(p) for p in glob.glob("/sys/class/drm/card*"))
     has_wlan = bool(glob.glob("/sys/class/net/wl*"))
+    wlan_txt = "未就绪 (WCN3998 / ath10k_snoc)"
+    wlan_st = "no"
+    if has_wlan:
+        wlan_txt = "已上线 · WCN3998（未连接）"
+        wlan_st = "ok"
+        try:
+            out = subprocess.check_output(
+                ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"], text=True, stderr=subprocess.DEVNULL, timeout=2
+            )
+            for ln in out.splitlines():
+                if ln.startswith("yes:"):
+                    ssid = ln.split(":", 1)[1].strip()
+                    wlan_txt = f"已连接 · {ssid}" if ssid else "已连接 · WCN3998"
+                    break
+        except Exception:
+            pass
     has_bt = False
     bt_txt = "未就绪 (WCN3998 UART13)"
     try:
@@ -69,7 +85,7 @@ def probe_hardware():
         ("显示引擎", "msm_drm (DPU + SOFEF00M)" if has_drm_msm else "simpledrm（模块待加载）", "ok" if has_drm_msm else "warn"),
         ("硬件背光 / 息屏", "已就绪 (/sys/class/backlight)" if has_bl else "纯黑息屏回退（需 msm_drm）", "ok" if has_bl else "warn"),
         ("十指触控", "Goodix GT9886 + 边缘手势", "ok"),
-        ("Wi-Fi", "wlan 已上线 (WCN3998)" if has_wlan else "未就绪 (WCN3998 / ath10k_snoc)", "ok" if has_wlan else "no"),
+        ("Wi-Fi", wlan_txt, wlan_st),
         ("蓝牙", bt_txt, "ok" if has_bt else "no"),
         ("电池电量", "标准 Fuel Gauge" if has_ps else ("PM8150B ADC 电压估算" if has_vbat else "不可用"), "ok" if has_ps else ("warn" if has_vbat else "no")),
         ("音频功放", "ALSA 声卡已上线" if has_snd else "未适配 (CS35L41 / AQT1000 / ADSP)", "ok" if has_snd else "no"),

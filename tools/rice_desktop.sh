@@ -57,20 +57,29 @@ if [ "$MODE" = "--post" ]; then
     if ! pgrep -x xfce4-terminal >/dev/null 2>&1; then
         xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "/bin/bash -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec /bin/bash -i'" >/dev/null 2>&1 &
     fi
-    if ls /sys/class/net/wl* >/dev/null 2>&1; then
-        if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
-            nohup nm-applet >/tmp/nm-applet.log 2>&1 &
-        fi
-    else
-        pkill -x nm-applet 2>/dev/null || true
-    fi
-    if command -v bluetoothctl >/dev/null 2>&1 && bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
-        if command -v blueman-applet >/dev/null 2>&1 && ! pgrep -x blueman-applet >/dev/null 2>&1; then
-            nohup blueman-applet >/tmp/blueman-applet.log 2>&1 &
-        fi
-    else
-        pkill -x blueman-applet 2>/dev/null || true
-        pkill -x blueman-tray 2>/dev/null || true
+    # Unified OLED Wi-Fi & BT status icons are rendered natively by hw_buttons.py
+    pkill -x nm-applet 2>/dev/null || true
+    pkill -x blueman-applet 2>/dev/null || true
+    pkill -x blueman-tray 2>/dev/null || true
+    # Apply phone-first Mousepad / FileRoller / libadwaita GSettings while session DBus is alive
+    if command -v gsettings >/dev/null 2>&1; then
+        gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface document-font-name 'Noto Sans CJK SC 10' 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface monospace-font-name 'DejaVu Sans Mono 9' 2>/dev/null || true
+        gsettings set org.gnome.FileRoller.UI window-width 980 2>/dev/null || true
+        gsettings set org.gnome.FileRoller.UI window-height 1240 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.window menubar-visible false 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.window toolbar-visible true 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.window toolbar-icon-size 'large-toolbar' 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.window toolbar-style 'icons' 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.window client-side-decorations false 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.view show-line-numbers true 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.view word-wrap true 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.view font-name 'DejaVu Sans Mono 9' 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.view color-scheme 'oblivion' 2>/dev/null || true
+        gsettings set org.xfce.mousepad.state.window width uint32 1000 2>/dev/null || true
+        gsettings set org.xfce.mousepad.state.window height uint32 1280 2>/dev/null || true
+        gsettings set org.xfce.mousepad.preferences.window remember-size true 2>/dev/null || true
     fi
     if [ -x /usr/lib/xfce4/notifyd/xfce4-notifyd ] && ! pgrep -x xfce4-notifyd >/dev/null 2>&1; then
         nohup /usr/lib/xfce4/notifyd/xfce4-notifyd >/tmp/notifyd.log 2>&1 &
@@ -171,6 +180,12 @@ BASHRC
 # Keep POSIX /etc/profile.d fallback clean for non-bash login shells (e.g. BusyBox ash)
 mkdir -p /etc/profile.d
 cat >/etc/profile.d/m1973_prompt.sh <<'SHRC'
+export LANG="${LANG:-zh_CN.UTF-8}"
+export LC_ALL="${LC_ALL:-zh_CN.UTF-8}"
+export LANGUAGE="${LANGUAGE:-zh_CN:zh}"
+export MUSL_LOCPATH="${MUSL_LOCPATH:-/usr/share/i18n/locales/musl}"
+export GSK_RENDERER=cairo
+export LIBGL_ALWAYS_SOFTWARE=1
 if [ -n "${BASH_VERSION:-}" ]; then
     [ -r /root/.bashrc ] && . /root/.bashrc
 else
@@ -259,6 +274,68 @@ ICONS = {
     "power.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke-width="2.25" stroke-linecap="round">
   <path d="M9.8 8.6A10.2 10.2 0 1 0 22.2 8.6" stroke="{FG}"/>
   <line x1="16" y1="4.8" x2="16" y2="15.2" stroke="{ACCENT}"/>
+</svg>''',
+
+    "wifi.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round">
+  <path d="M4.2 11.8a16.8 16.8 0 0 1 23.6 0"/>
+  <path d="M8.5 16.4a10.6 10.6 0 0 1 15 0"/>
+  <path d="M12.8 21a4.6 4.6 0 0 1 6.4 0"/>
+  <circle cx="16" cy="25" r="1.7" fill="{FG}" stroke="none"/>
+</svg>''',
+
+    "bluetooth.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="10.2,11.2 21.8,20.8 16,26.2 16,5.8 21.8,11.2 10.2,20.8"/>
+</svg>''',
+
+    "display.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="8.5" y="4.2" width="15" height="23.6" rx="3.5"/>
+  <line x1="14" y1="23.6" x2="18" y2="23.6"/>
+</svg>''',
+
+    "sound.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+  <polygon points="5.5,12.5 10.5,12.5 16.5,7.2 16.5,24.8 10.5,19.5 5.5,19.5"/>
+  <path d="M20.5 12.2a5.2 5.2 0 0 1 0 7.6"/>
+  <path d="M24.2 8.8a10 10 0 0 1 0 14.4"/>
+</svg>''',
+
+    "about.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round">
+  <circle cx="16" cy="16" r="11.5"/>
+  <line x1="16" y1="14.5" x2="16" y2="22"/>
+  <circle cx="16" cy="10.2" r="1.3" fill="{FG}" stroke="none"/>
+</svg>''',
+
+    "settings.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="16" cy="16" r="4.2"/>
+  <path d="M16 4.8v2.6M16 24.6v2.6M4.8 16h2.6M24.6 16h2.6M8.1 8.1l1.8 1.8M22.1 22.1l1.8 1.8M23.9 8.1l-1.8 1.8M9.9 22.1l-1.8 1.8"/>
+</svg>''',
+
+    "text.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="6.2" y="4.2" width="19.6" height="23.6" rx="3.4"/>
+  <line x1="10.8" y1="11.2" x2="21.2" y2="11.2"/>
+  <line x1="10.8" y1="16" x2="21.2" y2="16"/>
+  <line x1="10.8" y1="20.8" x2="17.2" y2="20.8"/>
+</svg>''',
+
+    "image.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="4.2" y="6.2" width="23.6" height="19.6" rx="3.4"/>
+  <circle cx="11.2" cy="12.6" r="2.2"/>
+  <polyline points="6.2,23.2 13.4,16.2 18.8,20.8 22.4,17.4 26.8,22.2"/>
+</svg>''',
+
+    "archive.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="4.5" y="6" width="23" height="5.5" rx="2"/>
+  <path d="M6.8 11.5h18.4v12a2.8 2.8 0 0 1-2.8 2.8H9.6a2.8 2.8 0 0 1-2.8-2.8z"/>
+  <line x1="13" y1="16.8" x2="19" y2="16.8"/>
+</svg>''',
+
+    "screenshot.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M5 11.5V7.8A2.8 2.8 0 0 1 7.8 5h3.7M20.5 5h3.7A2.8 2.8 0 0 1 27 7.8v3.7M27 20.5v3.7a2.8 2.8 0 0 1-2.8 2.8h-3.7M11.5 27H7.8A2.8 2.8 0 0 1 5 24.2v-3.7"/>
+  <circle cx="16" cy="16" r="4.2"/>
+</svg>''',
+
+    "task.svg": f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="{FG}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="4.2" y="5.5" width="23.6" height="21" rx="3.8"/>
+  <polyline points="8.2,17.2 12.4,17.2 14.8,11.6 17.6,20.8 20.2,15.6 23.8,15.6"/>
 </svg>''',
 }
 
@@ -429,7 +506,7 @@ Comment=Meizu 16s Pro OLED Graphite Dark Theme
 [X-GNOME-Metatheme]
 GtkTheme=Meizu-OLED-Dark
 MetacityTheme=Meizu-OLED-Dark
-IconTheme=Adwaita
+IconTheme=ubuntu-mono-dark
 IDX
 
 cat >/usr/share/themes/Meizu-OLED-Dark/gtk-3.0/gtk.css <<'THEMECSS'
@@ -679,6 +756,44 @@ scrollbar slider:active {
 separator {
     background-color: #202026;
 }
+
+/* Restrained OLED infobar (no glaring pink root-warning banners) */
+infobar,
+infobar > revealer > box,
+infobar.warning,
+infobar.warning > revealer > box,
+infobar.error,
+infobar.error > revealer > box {
+    background-color: #171313;
+    background-image: none;
+    border-bottom: 1px solid #302220;
+    color: #C8C2BE;
+    padding: 4px 12px;
+    box-shadow: none;
+}
+infobar label {
+    color: #C8C2BE;
+    font-size: 19px;
+}
+
+/* Phone-first touch toolbar & headerbar icon scaling across Thunar, TaskMgr, Mousepad, Ristretto */
+toolbar button image,
+.primary-toolbar button image,
+headerbar button image,
+.path-bar button image {
+    -gtk-icon-transform: scale(1.45);
+    min-width: 28px;
+    min-height: 28px;
+}
+.sidebar row {
+    min-height: 52px;
+    padding: 6px 12px;
+}
+treeview.view row,
+treeview.view cell {
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
 THEMECSS
 
 cat >/usr/share/themes/Meizu-OLED-Dark/gtk-2.0/gtkrc <<'GTK2RC'
@@ -875,7 +990,40 @@ vte-terminal {
     padding: 14px 16px;
 }
 
-/* Touch-sized menus, scrollbars, entries & buttons across all GTK3 apps */
+/* Restrained OLED infobar & root warnings (overrides Mousepad pink banner at user priority!) */
+@define-color error_color #3D2422;
+@define-color warning_color #3A2E1E;
+
+infobar,
+window infobar,
+infobar > revealer > box,
+infobar > box,
+infobar.warning,
+infobar.warning > revealer > box,
+infobar.error,
+infobar.error > revealer > box,
+infobar.info,
+infobar.info > revealer > box,
+infobar.question,
+infobar.question > revealer > box {
+    background-color: #161313;
+    background-image: none;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+    border-bottom: 1px solid #302422;
+    color: #BEB8B4;
+    min-height: 36px;
+    padding: 8px 14px;
+    box-shadow: none;
+}
+infobar label,
+infobar image {
+    color: #BEB8B4;
+    font-size: 18px;
+}
+
+/* Touch-sized menus, scrollbars, entries, buttons & scaled icons across all GTK3 apps */
 menu,
 .menu {
     background-color: #101012;
@@ -887,9 +1035,55 @@ menu,
 menu menuitem,
 .menu menuitem,
 modelbutton {
-    min-height: 52px;
-    padding: 10px 18px;
-    border-radius: 12px;
+    min-height: 62px;
+    padding: 12px 24px;
+    border-radius: 14px;
+    font-size: 26px;
+}
+menu menuitem image,
+.menu menuitem image {
+    -gtk-icon-transform: scale(1.6);
+    min-width: 36px;
+    min-height: 36px;
+    margin-right: 16px;
+}
+toolbar button,
+.primary-toolbar button,
+toolbutton button,
+headerbar button {
+    min-width: 60px;
+    min-height: 60px;
+    padding: 6px 12px;
+}
+toolbar button image,
+.primary-toolbar button image,
+toolbutton image,
+headerbar button image,
+.path-bar button image {
+    -gtk-icon-transform: scale(1.7);
+    min-width: 34px;
+    min-height: 34px;
+}
+.sidebar row {
+    min-height: 56px;
+    padding: 6px 12px;
+}
+treeview.view {
+    padding: 6px 4px;
+}
+treeview.view row,
+treeview.view cell {
+    padding-top: 10px;
+    padding-bottom: 10px;
+}
+checkbutton check,
+radiobutton radio {
+    min-width: 28px;
+    min-height: 28px;
+}
+switch slider {
+    min-width: 34px;
+    min-height: 34px;
 }
 menu menuitem:hover,
 .menu menuitem:hover,
@@ -908,11 +1102,65 @@ entry {
 }
 CSS
 
+# GTK4 / libadwaita OLED dark configuration (fixes white File Roller window!)
+mkdir -p /root/.config/gtk-4.0
+cat >/root/.config/gtk-4.0/settings.ini <<'GTK4INI'
+[Settings]
+gtk-application-prefer-dark-theme=1
+gtk-icon-theme-name=ubuntu-mono-dark
+gtk-font-name=Noto Sans CJK SC 10
+gtk-double-click-time=450
+gtk-double-click-distance=36
+gtk-dnd-drag-threshold=20
+GTK4INI
+
+cat >/root/.config/gtk-4.0/gtk.css <<'GTK4CSS'
+@define-color window_bg_color #0E0E11;
+@define-color window_fg_color #ECEBE6;
+@define-color view_bg_color #0A0A0C;
+@define-color view_fg_color #ECEBE6;
+@define-color headerbar_bg_color #121216;
+@define-color headerbar_fg_color #ECEBE6;
+@define-color headerbar_border_color #24242C;
+@define-color card_bg_color #15151A;
+@define-color card_fg_color #ECEBE6;
+@define-color dialog_bg_color #121216;
+@define-color dialog_fg_color #ECEBE6;
+@define-color popover_bg_color #15151A;
+@define-color popover_fg_color #ECEBE6;
+@define-color sidebar_bg_color #0F0F13;
+@define-color sidebar_fg_color #D8D7D2;
+@define-color accent_color #DF7665;
+@define-color accent_bg_color #C84B31;
+@define-color accent_fg_color #FFFFFF;
+@define-color destructive_bg_color #8C2820;
+@define-color destructive_fg_color #FFFFFF;
+
+window,
+.background {
+    background-color: #0E0E11;
+    color: #ECEBE6;
+}
+headerbar {
+    background-color: #121216;
+    color: #ECEBE6;
+    border-bottom: 1px solid #24242C;
+    min-height: 68px;
+}
+headerbar button {
+    min-width: 52px;
+    min-height: 52px;
+    border-radius: 12px;
+}
+GTK4CSS
+
 cat >/root/.config/gtk-3.0/settings.ini <<'GTKINI'
 [Settings]
 gtk-theme-name=Meizu-OLED-Dark
+gtk-icon-theme-name=ubuntu-mono-dark
 gtk-font-name=Noto Sans CJK SC 10
-gtk-icon-sizes=gtk-menu=32,32:gtk-small-toolbar=36,36:gtk-large-toolbar=48,48:gtk-button=36,36:gtk-dnd=64,64:gtk-dialog=64,64
+gtk-icon-sizes=gtk-menu=42,42:gtk-small-toolbar=44,44:gtk-large-toolbar=52,52:gtk-button=40,40:gtk-dnd=64,64:gtk-dialog=64,64
+gtk-toolbar-icon-size=GTK_ICON_SIZE_LARGE_TOOLBAR
 gtk-double-click-time=450
 gtk-double-click-distance=36
 gtk-dnd-drag-threshold=20
@@ -974,14 +1222,295 @@ if [ "$MODE" = "--preseed" ]; then
         printf '[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nHidden=true\n' > /root/.local/share/applications/xfce4-mail-reader.desktop
     fi
 
-    # Prevent /etc/xdg/autostart from spawning red-X nm-applet before Wi-Fi exists or early blueman before BT wakes
+    # Unified top-right OLED Wi-Fi & BT icons are rendered natively inside hw_buttons.py;
+    # suppress desktop nm-applet & blueman autostart permanently.
     mkdir -p /root/.config/autostart
-    if ! ls /sys/class/net/wl* >/dev/null 2>&1; then
-        printf '[Desktop Entry]\nType=Application\nHidden=true\n' > /root/.config/autostart/nm-applet.desktop
-    else
-        rm -f /root/.config/autostart/nm-applet.desktop
-    fi
+    printf '[Desktop Entry]\nType=Application\nHidden=true\n' > /root/.config/autostart/nm-applet.desktop
     printf '[Desktop Entry]\nType=Application\nHidden=true\n' > /root/.config/autostart/blueman.desktop
+
+    # Keep X-XFCE-SettingsDialog entries visible inside xfce4-settings-manager ("高级设置")
+    # because xfce-applications.menu only <Include>s M1973Core/M1973Tools/M1973Settings anyway!
+    RESTORE_SETTINGS="blueman-adapters.desktop org.pulseaudio.pavucontrol.desktop org.xfce.mousepad-settings.desktop panel-preferences.desktop xfce-backdrop-settings.desktop xfce-display-settings.desktop xfce-keyboard-settings.desktop xfce-mouse-settings.desktop xfce-session-settings.desktop xfce-ui-settings.desktop xfce-wm-settings.desktop xfce-wmtweaks-settings.desktop xfce-workspaces-settings.desktop xfce4-accessibility-settings.desktop xfce4-color-settings.desktop xfce4-mime-settings.desktop xfce4-notifyd-config.desktop xfce4-power-manager-settings.desktop xfce4-settings-editor.desktop"
+    for r in $RESTORE_SETTINGS; do
+        rm -f "/root/.local/share/applications/$r"
+    done
+    # Hide only broken, duplicate, or desktop-only app clutter
+    HIDE_LIST="blueman-manager.desktop gcr-prompter.desktop gcr-viewer.desktop htop.desktop nm-applet.desktop nm-connection-editor.desktop onboard-settings.desktop onboard.desktop panel-desktop-handler.desktop thunar-bulk-rename.desktop xfce4-about.desktop xfce4-appfinder.desktop xfce4-mail-reader.desktop xfce4-run.desktop xfce4-session-logout.desktop xfce4-terminal.desktop xfce4-web-browser.desktop xfce4-screenshooter.desktop"
+    for h in $HIDE_LIST; do
+        printf '[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nHidden=true\n' > "/root/.local/share/applications/$h"
+    done
+    # Clean phone-first Chinese overrides with unified meizu-ink monochrome SVG icons!
+    cat >"/root/.local/share/applications/xfce4-terminal-emulator.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=终端
+Name[zh_CN]=终端
+Comment=打开命令行终端
+Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --command="/bin/bash -l"
+Icon=/usr/share/icons/meizu-ink/terminal.svg
+Categories=M1973Core;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/xfce4-file-manager.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=文件
+Name[zh_CN]=文件
+Comment=浏览手机文件与目录
+Exec=thunar
+Icon=/usr/share/icons/meizu-ink/files.svg
+Categories=M1973Core;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/m1973-keyboard.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=触控键盘
+Name[zh_CN]=触控键盘
+Comment=呼出或收起中文拼音触控键盘
+Exec=/usr/local/bin/toggle_osk.sh
+Icon=/usr/share/icons/meizu-ink/keyboard.svg
+Categories=M1973Core;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/m1973-screenshot.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=截屏
+Name[zh_CN]=截屏
+Comment=全屏或延时截图保存到 Pictures
+Exec=/usr/local/bin/m1973-screenshot.py
+Icon=/usr/share/icons/meizu-ink/screenshot.svg
+Categories=M1973Core;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/org.xfce.mousepad.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=文本编辑
+Name[zh_CN]=文本编辑
+Comment=查看与编辑文本、配置文件
+Exec=mousepad %F
+Icon=/usr/share/icons/meizu-ink/text.svg
+Categories=M1973Tools;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/org.xfce.ristretto.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=图片查看
+Name[zh_CN]=图片查看
+Comment=浏览截图与照片
+Exec=ristretto %F
+Icon=/usr/share/icons/meizu-ink/image.svg
+Categories=M1973Tools;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/org.gnome.FileRoller.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=压缩包
+Name[zh_CN]=压缩包
+Comment=解压与打包 zip / tar / gz
+Exec=env GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 file-roller %U
+Icon=/usr/share/icons/meizu-ink/archive.svg
+Categories=M1973Tools;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/xfce4-taskmanager.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=任务管理
+Name[zh_CN]=任务管理
+Comment=查看 CPU、内存与进程占用
+Exec=xfce4-taskmanager
+Icon=/usr/share/icons/meizu-ink/task.svg
+Categories=M1973Tools;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/m1973-wifi.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=Wi-Fi 与网络
+Name[zh_CN]=Wi-Fi 与网络
+Comment=扫描与连接无线网络
+Exec=/usr/local/bin/wifi_settings.sh
+Icon=/usr/share/icons/meizu-ink/wifi.svg
+Categories=M1973Settings;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/m1973-bluetooth.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=蓝牙设备
+Name[zh_CN]=蓝牙设备
+Comment=扫描并连接蓝牙耳机与外设
+Exec=/usr/local/bin/bt_settings.sh
+Icon=/usr/share/icons/meizu-ink/bluetooth.svg
+Categories=M1973Settings;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/m1973-display.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=显示与旋转
+Name[zh_CN]=显示与旋转
+Comment=调节亮度与四向屏幕旋转
+Exec=/usr/local/bin/m1973-display.py
+Icon=/usr/share/icons/meizu-ink/display.svg
+Categories=M1973Settings;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/m1973-sound.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=声音与音量
+Name[zh_CN]=声音与音量
+Comment=调节音量与查看音频状态
+Exec=/usr/local/bin/sound_settings.sh
+Icon=/usr/share/icons/meizu-ink/sound.svg
+Categories=M1973Settings;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/m1973-about.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=关于本机
+Name[zh_CN]=关于本机
+Comment=查看内核与硬件适配状态
+Exec=/usr/local/bin/m1973-about.py
+Icon=/usr/share/icons/meizu-ink/about.svg
+Categories=M1973Settings;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/m1973-power.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=控制中心
+Name[zh_CN]=控制中心
+Comment=息屏、旋转、重启与关机
+Exec=sh -c 'pkill -USR1 -f /usr/local/bin/hw_buttons.py || exec xfce4-session-logout'
+Icon=/usr/share/icons/meizu-ink/power.svg
+Categories=M1973Settings;
+Terminal=false
+DESK
+    cat >"/root/.local/share/applications/xfce-settings-manager.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=高级设置
+Name[zh_CN]=高级设置
+Comment=系统底层 XFCE 设置入口
+Exec=xfce4-settings-manager
+Icon=/usr/share/icons/meizu-ink/settings.svg
+Categories=M1973Settings;
+Terminal=false
+DESK
+
+    mkdir -p /root/.config/menus /root/.local/share/desktop-directories
+    cat >"/root/.local/share/desktop-directories/m1973-tools.directory" <<'DIR'
+[Desktop Entry]
+Type=Directory
+Name=实用工具
+Name[zh_CN]=实用工具
+Icon=/usr/share/icons/meizu-ink/text.svg
+DIR
+    cat >"/root/.local/share/desktop-directories/m1973-settings.directory" <<'DIR'
+[Desktop Entry]
+Type=Directory
+Name=系统设置
+Name[zh_CN]=系统设置
+Icon=/usr/share/icons/meizu-ink/settings.svg
+DIR
+    cat >"/root/.config/menus/xfce-applications.menu" <<'MENU'
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"
+  "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<Menu>
+  <Name>Applications</Name>
+  <DefaultAppDirs/>
+  <DefaultDirectoryDirs/>
+  <Include>
+    <Category>M1973Core</Category>
+  </Include>
+  <Separator/>
+  <Menu>
+    <Name>实用工具</Name>
+    <Directory>m1973-tools.directory</Directory>
+    <Include>
+      <Category>M1973Tools</Category>
+    </Include>
+  </Menu>
+  <Menu>
+    <Name>系统设置</Name>
+    <Directory>m1973-settings.directory</Directory>
+    <Include>
+      <Category>M1973Settings</Category>
+    </Include>
+  </Menu>
+  <Layout>
+    <Filename>xfce4-terminal-emulator.desktop</Filename>
+    <Filename>xfce4-file-manager.desktop</Filename>
+    <Filename>m1973-keyboard.desktop</Filename>
+    <Filename>m1973-screenshot.desktop</Filename>
+    <Separator/>
+    <Menuname>实用工具</Menuname>
+    <Menuname>系统设置</Menuname>
+  </Layout>
+</Menu>
+MENU
+
+    # Preseed phone-first dark configs for Ristretto & Task Manager & Mousepad
+    cat >"$XML_DIR/ristretto.xml" <<'XMLRIS'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="ristretto" version="1.0">
+  <property name="window" type="empty">
+    <property name="width" type="uint" value="960"/>
+    <property name="height" type="uint" value="1360"/>
+    <property name="bgcolor-override" type="bool" value="true"/>
+    <property name="bgcolor" type="array">
+      <value type="double" value="0.04"/>
+      <value type="double" value="0.04"/>
+      <value type="double" value="0.05"/>
+      <value type="double" value="1"/>
+    </property>
+    <property name="thumbnails" type="empty">
+      <property name="show" type="bool" value="false"/>
+    </property>
+  </property>
+</channel>
+XMLRIS
+    cat >"$XML_DIR/xfce4-taskmanager.xml" <<'XMLTM'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-taskmanager" version="1.0">
+  <property name="window-width" type="int" value="1024"/>
+  <property name="window-height" type="int" value="1280"/>
+  <property name="show-all-processes" type="bool" value="true"/>
+  <property name="columns" type="empty">
+    <property name="column-pid" type="bool" value="false"/>
+    <property name="column-ppid" type="bool" value="false"/>
+    <property name="column-state" type="bool" value="false"/>
+    <property name="column-vsz" type="bool" value="false"/>
+    <property name="column-uid" type="bool" value="false"/>
+    <property name="column-prio" type="bool" value="false"/>
+    <property name="column-cpu" type="bool" value="true"/>
+    <property name="column-rss" type="bool" value="true"/>
+    <property name="column-group-rss" type="bool" value="false"/>
+    <property name="column-group-cpu" type="bool" value="false"/>
+    <property name="column-time" type="bool" value="false"/>
+  </property>
+</channel>
+XMLTM
+    mkdir -p /root/.config/Mousepad
+    cat >"/root/.config/Mousepad/settings.conf" <<'MPCONF'
+[preferences]
+view-color-scheme=oblivion
+view-font-name=DejaVu Sans Mono 9
+view-show-line-numbers=true
+view-word-wrap=true
+window-width=960
+window-height=1320
+MPCONF
+    # Tell Mousepad & File Roller via GSettings if dbus/dconf exists
+    mkdir -p /root/.config/xfce4/panel
 
     cat >/root/.config/xfce4/panel/launcher-13/m1973-terminal.desktop <<'EOF'
 [Desktop Entry]
@@ -1109,6 +1638,8 @@ ${CHROME_XML}
       <property name="button-title" type="string" value=" 应用"/>
       <property name="show-button-title" type="bool" value="true"/>
       <property name="button-icon" type="string" value="/usr/share/icons/meizu-ink/apps.svg"/>
+      <property name="custom-menu" type="bool" value="true"/>
+      <property name="custom-menu-file" type="string" value="/root/.config/menus/xfce-applications.menu"/>
     </property>
     <property name="plugin-2" type="string" value="tasklist">
       <property name="flat-buttons" type="bool" value="false"/>
@@ -1226,6 +1757,15 @@ XMLXS
 </channel>
 XMLDESK
 
+    cat >"$XML_DIR/xfce4-settings-manager.xml" <<'XMLSM'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-settings-manager" version="1.0">
+  <property name="last" type="empty">
+    <property name="window-width" type="int" value="1020"/>
+    <property name="window-height" type="int" value="1360"/>
+  </property>
+</channel>
+XMLSM
     cat >"$XML_DIR/thunar.xml" <<'XMLTH'
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="thunar" version="1.0">
@@ -1234,14 +1774,18 @@ XMLDESK
   <property name="misc-show-root-warning" type="bool" value="false"/>
   <property name="last-menubar-visible" type="bool" value="false"/>
   <property name="misc-remember-geometry" type="bool" value="true"/>
-  <property name="last-window-width" type="int" value="992"/>
+  <property name="last-window-width" type="int" value="1020"/>
   <property name="last-window-height" type="int" value="1420"/>
   <property name="last-window-maximized" type="bool" value="false"/>
-  <property name="last-separator-position" type="int" value="250"/>
-  <property name="last-icon-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_200_PERCENT"/>
+  <property name="last-separator-position" type="int" value="285"/>
+  <property name="last-icon-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_150_PERCENT"/>
   <property name="last-details-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_150_PERCENT"/>
+  <property name="last-details-view-visible-columns" type="string" value="THUNAR_COLUMN_NAME,THUNAR_COLUMN_SIZE"/>
+  <property name="last-details-view-fixed-columns" type="bool" value="false"/>
   <property name="shortcuts-icon-size" type="string" value="THUNAR_ICON_SIZE_48"/>
   <property name="tree-icon-size" type="string" value="THUNAR_ICON_SIZE_32"/>
+  <property name="misc-text-beside-icons" type="bool" value="false"/>
+  <property name="last-view" type="string" value="ThunarDetailsView"/>
 </channel>
 XMLTH
 
@@ -1308,11 +1852,14 @@ xfconf-query -c thunar -p /misc-single-click-timeout -n -t uint -s 0 2>/dev/null
 xfconf-query -c thunar -p /misc-show-root-warning -n -t bool -s false 2>/dev/null || true
 xfconf-query -c thunar -p /last-menubar-visible -n -t bool -s false 2>/dev/null || true
 xfconf-query -c thunar -p /misc-remember-geometry -n -t bool -s true 2>/dev/null || true
-xfconf-query -c thunar -p /last-window-width -n -t int -s 992 2>/dev/null || true
+xfconf-query -c thunar -p /last-window-width -n -t int -s 1020 2>/dev/null || true
 xfconf-query -c thunar -p /last-window-height -n -t int -s 1420 2>/dev/null || true
 xfconf-query -c thunar -p /last-window-maximized -n -t bool -s false 2>/dev/null || true
-xfconf-query -c thunar -p /last-separator-position -n -t int -s 250 2>/dev/null || true
-xfconf-query -c thunar -p /last-icon-view-zoom-level -n -t string -s "THUNAR_ZOOM_LEVEL_200_PERCENT" 2>/dev/null || true
+xfconf-query -c thunar -p /last-separator-position -n -t int -s 285 2>/dev/null || true
+xfconf-query -c thunar -p /last-view -n -t string -s "ThunarDetailsView" 2>/dev/null || true
+xfconf-query -c thunar -p /last-details-view-visible-columns -n -t string -s "THUNAR_COLUMN_NAME,THUNAR_COLUMN_SIZE" 2>/dev/null || true
+xfconf-query -c thunar -p /last-details-view-fixed-columns -n -t bool -s false 2>/dev/null || true
+xfconf-query -c thunar -p /last-icon-view-zoom-level -n -t string -s "THUNAR_ZOOM_LEVEL_150_PERCENT" 2>/dev/null || true
 xfconf-query -c thunar -p /last-details-view-zoom-level -n -t string -s "THUNAR_ZOOM_LEVEL_150_PERCENT" 2>/dev/null || true
 xfconf-query -c thunar -p /shortcuts-icon-size -n -t string -s "THUNAR_ICON_SIZE_48" 2>/dev/null || true
 xfconf-query -c thunar -p /tree-icon-size -n -t string -s "THUNAR_ICON_SIZE_32" 2>/dev/null || true
@@ -1547,25 +2094,10 @@ sleep 1.2
 xfdesktop --reload >/dev/null 2>&1 || true
 xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "$SHELL_BIN -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec $SHELL_BIN -i'" >/dev/null 2>&1 &
 
-# Conditional nm-applet: only launch when a real wireless iface (wlan*) exists,
-# avoiding the jarring red-X wired icon mistaken for VPN!
-if ls /sys/class/net/wl* >/dev/null 2>&1; then
-    if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
-        nohup nm-applet >/tmp/nm-applet.log 2>&1 &
-    fi
-else
-    pkill -x nm-applet 2>/dev/null || true
-fi
-
-# Only launch blueman-applet if BlueZ actually has an initialized controller
-if command -v bluetoothctl >/dev/null 2>&1 && bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
-    if command -v blueman-applet >/dev/null 2>&1 && ! pgrep -x blueman-applet >/dev/null 2>&1; then
-        nohup blueman-applet >/tmp/blueman-applet.log 2>&1 &
-    fi
-else
-    pkill -x blueman-applet 2>/dev/null || true
-    pkill -x blueman-tray 2>/dev/null || true
-fi
+# Unified OLED Wi-Fi & BT tray icons are rendered natively by hw_buttons.py
+pkill -x nm-applet 2>/dev/null || true
+pkill -x blueman-applet 2>/dev/null || true
+pkill -x blueman-tray 2>/dev/null || true
 
 if [ -x /usr/lib/xfce4/notifyd/xfce4-notifyd ] && ! pgrep -x xfce4-notifyd >/dev/null 2>&1; then
     nohup /usr/lib/xfce4/notifyd/xfce4-notifyd >/tmp/notifyd.log 2>&1 &

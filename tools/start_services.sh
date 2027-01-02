@@ -10,6 +10,8 @@ export MUSL_LOCPATH=/usr/share/i18n/locales/musl
 export DISPLAY=:0
 export HOME=/root
 export XDG_RUNTIME_DIR=/tmp/runtime-root
+export GSK_RENDERER=cairo
+export LIBGL_ALWAYS_SOFTWARE=1
 export NO_AT_BRIDGE=0
 mkdir -p "$XDG_RUNTIME_DIR" /run/dbus /var/run/dbus /var/lib/NetworkManager /var/log
 chmod 700 "$XDG_RUNTIME_DIR"
@@ -145,6 +147,11 @@ if [ "${ENABLE_MODEM:-0}" = "1" ]; then
     done
 fi
 
+# Wipe stale Docker build resolv.conf remnant so NetworkManager writes live DNS cleanly
+if [ -f /etc/resolv.conf ] && grep -q 'Docker Engine' /etc/resolv.conf 2>/dev/null; then
+    : > /etc/resolv.conf
+fi
+
 # NetworkManager + wpa_supplicant (usb0 stays unmanaged in 10-m1973.conf!)
 if command -v wpa_supplicant >/dev/null 2>&1; then
     pgrep -x wpa_supplicant >/dev/null 2>&1 || wpa_supplicant -u -s -O /run/wpa_supplicant >/tmp/wpa.log 2>&1 &
@@ -199,21 +206,8 @@ fi
                 sleep 0.3
             done
             nmcli radio wifi on >/dev/null 2>&1 || true
-            export DISPLAY=:0 HOME=/root XDG_RUNTIME_DIR=/tmp/runtime-root
-            for _ in $(seq 1 60); do
-                XPID=$(pidof xfce4-session 2>/dev/null | awk '{print $1}')
-                if [ -n "$XPID" ] && [ -r "/proc/$XPID/environ" ]; then
-                    BUS=$(tr '\0' '\n' < "/proc/$XPID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1 | cut -d= -f2-)
-                    if [ -n "$BUS" ]; then
-                        export DBUS_SESSION_BUS_ADDRESS="$BUS"
-                        break
-                    fi
-                fi
-                sleep 0.5
-            done
-            if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
-                nohup nm-applet >/tmp/nm-applet.log 2>&1 &
-            fi
+            # Top-right Wi-Fi icon is now rendered natively by hw_buttons.py (unified with wifi_settings.sh)
+            pkill -x nm-applet 2>/dev/null || true
         else
             echo "[wifi-init] wlan0 did not appear"
         fi
@@ -263,23 +257,9 @@ fi
             fi
             bluetoothctl power on >/dev/null 2>&1 || true
             echo "[bt-init] list: $(bluetoothctl list 2>/dev/null | tr '\n' ' ')"
-            if bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
-                export DISPLAY=:0 HOME=/root XDG_RUNTIME_DIR=/tmp/runtime-root
-                for _ in $(seq 1 60); do
-                    XPID=$(pidof xfce4-session 2>/dev/null | awk '{print $1}')
-                    if [ -n "$XPID" ] && [ -r "/proc/$XPID/environ" ]; then
-                        BUS=$(tr '\0' '\n' < "/proc/$XPID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1 | cut -d= -f2-)
-                        if [ -n "$BUS" ]; then
-                            export DBUS_SESSION_BUS_ADDRESS="$BUS"
-                            break
-                        fi
-                    fi
-                    sleep 0.5
-                done
-                if command -v blueman-applet >/dev/null 2>&1 && ! pgrep -x blueman-applet >/dev/null 2>&1; then
-                    nohup blueman-applet >/tmp/blueman-applet.log 2>&1 &
-                fi
-            fi
+            # Top-right Bluetooth icon is now rendered natively by hw_buttons.py (unified with bt_settings.sh)
+            pkill -x blueman-applet 2>/dev/null || true
+            pkill -x blueman-tray 2>/dev/null || true
         fi
     fi
 ) &

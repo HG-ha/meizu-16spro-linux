@@ -26,9 +26,11 @@
 - [x] 实机验收 `重启 Linux`（`SYS_reboot(RESTART2, "recovery")` -> PM8150 PON `mode-recovery = <0x1>`，**8 秒**直回 Linux）
 - [x] 实机打通 **`WCN3998` 蓝牙 5.0（`hci0`）**：`crbtfw21.tlv/crnv21.bin` → `qca/crbtfw01.tlv/crnv01.bin`、启动后重绑 `serial0-0` 完成 `QCA setup on UART is completed`、`menu mgmt` 写入基于 `serialno` 派生的稳定 LAA MAC 并实测实时扫描周边 BT/BLE 设备
 - [x] 完成 `start_services.sh` / `extract_firmware.sh` / `hw_buttons.py` / `rice_desktop.sh` 自动化集成（`--preseed` 预置 XFCE4 XML + 屏蔽 `nm-applet`/`blueman` 早启 + 自动加载 `msm_drm` + 纯 `modesetting` + `monitorDSI-1` 壁纸 + 直接 `fb0/blank=4/0` 真息屏 + 自动初始化蓝牙 5.0）
-- [x] 完成 `m1973-lite.sqfs` 最终重打包落盘 `/dev/sda14`（`275,046,400` B / `262.30 MiB` `xz` `1 MiB` 块，`201.5 MiB` 可用，SHA-256 `03497943d3a9ae1e9db477e0dc53b61419c5460adca7517bce74eb94e789feb9`）及 **`#17` 内核冷重启全链路验收 ✅**（`card1-DSI-1`、`ae94000.dsi.0` 硬件背光与 `fb0/blank=4/0`、`panel-1=96px`/`panel-2=128px`、`.Xresources` + `xrdb Xft.dpi: 256` 修复后的居中 `932×805` 宽终端、键盘默认隐藏、`WCN3998` Wi-Fi 与原生蓝牙 5.0 同时在线）
-- [x] 彻底修复 **`WCN3998` Wi-Fi (`wlan0`)**（`#17` 开启 `CONFIG_ATH10K_DEBUG=y` 定位出 Alpine `board-2.bin.zst` 的通用 `qmi-board-id=ff` 导致 `WCSS_WLAN1_GDSCR.PWR_ON` / `CCPM: SRPLL lock failed`；移除 `board-2.bin*` 后强制加载真机 `bdwlan.bin` → `board.bin`，冷启动自动拉起 `remoteproc0` + `ath10k_snoc` + `wpa_supplicant` + `nm-applet` 并扫描到 23 个 2.4/5 GHz 热点）
-- [x] 切换 DTS 至上游 **`qcom,wcn3998-pmu` / `qcom,wcn3998-bt`**，`btqca.c` 原生加载 `crbtfw21.tlv` / `crnv21.bin`（去掉 `crbtfw01.tlv` 重命名 hack）并等待 `bluetoothctl list` 就绪后再拉起 `blueman-applet`
+- [x] 完成 `rootfs.sqfs` 最终重打包落盘 `/dev/sda14`（`275,054,592` B / `262.31 MiB` `xz` `1 MiB` 块，`201.5 MiB` 可用，SHA-256 `e8374f612ccbe42c56f58a1d117fbd471e25c1bf922662b2142df77625d26921`）及 **`#17` 内核冷重启全链路验收 ✅**（`card1-DSI-1`、`ae94000.dsi.0` 硬件背光与 `fb0/blank=4/0`、`panel-1=96px`/`panel-2=128px`、居中 `932×805` 宽终端、清理 Docker 残留 `/etc/resolv.conf`、键盘默认隐藏、`WCN3998` Wi-Fi 与蓝牙同时就绪）
+- [x] 全应用 **简体中文 + 手机触控 + OLED 深色** 改造与实机截图验收 ✅：16 枚 `meizu-ink` 单色线性 SVG、顶层 6 项精简中文 `应用` 菜单（共 15 个移动化入口，`实用工具` 4 项 / `系统设置` 7 项，恢复 `高级设置` 内 22 项中文设置）、`hw_buttons.py` 统一接管右上角 OLED Wi-Fi/蓝牙/电量托盘图标（移除 `nm-applet`/`blueman-tray`）、重写 `bt_settings.sh` / `sound_settings.sh` / `m1973-screenshot.py` 与升级 `wifi_settings.sh`（Cairo 信号弧）、`file-roller` GTK4/libadwaita `GSK_RENDERER=cairo` + `gtk-4.0` 深色适配、`Thunar` `ThunarDetailsView` 单行列表视图、`xfce4-taskmanager` 三列宽屏去截断
+- [x] 定位 **`WCN3998` Wi-Fi (`wlan0`)** 扫描与关联状态：移除 `board-2.bin*` 后可稳定扫描 23 个 2.4/5 GHz 热点；冷启动实测 `bdwlan.bin`（`0x66d8`）与 `bdwlan.b55`（`0x4ad0`）在全 phymode 下关联仍返回 `WMI_VDEV_START_RESP_EVENTID status error: -1`
+- [ ] 修复 `WCN3998` Wi-Fi 关联（`vdev-start-response -1`：待核查 Flyme 实际加载的 `bdwlan.*` 与 `wlan_mac`）及优化冷启动 `bt-init` 重绑重试以规避 `t=12s` PMU 竞态
+- [x] 切换 DTS 至上游 **`qcom,wcn3998-pmu` / `qcom,wcn3998-bt`**，`btqca.c` 原生加载 `crbtfw21.tlv` / `crnv21.bin`（去掉 `crbtfw01.tlv` 重命名 hack）
 - [ ] 实机运行 `dockerd` 容器验证
 
 ## Phase 3 — 原生外设完善（规划中 ⏳）

@@ -65,7 +65,9 @@ def main():
         Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
     win = Gtk.Window(title="显示与屏幕旋转")
-    win.set_default_size(940, -1)
+    scr = Gdk.Screen.get_default()
+    sw = scr.get_width() if scr else 1080
+    win.set_default_size(min(940, max(640, sw - 96)), -1)
     win.set_position(Gtk.WindowPosition.CENTER)
     win.connect("destroy", Gtk.main_quit)
 

@@ -1176,6 +1176,155 @@ def run_ui():
     GLib.timeout_add(800, lambda: (update_top_battery(), False)[1])
     GLib.timeout_add_seconds(20, update_top_battery)
 
+    # Unified OLED top-right Wi-Fi & Bluetooth status icons (replace nm-applet & blueman-tray!)
+    # Single-tap opens our exact Flyme-style wifi_settings.sh / bt_settings.sh panels.
+    wifi_tray = {"icon": None, "last_sig": None}
+    bt_tray = {"icon": None, "last_sig": None}
+    try:
+        wi = Gtk.StatusIcon()
+        wi.set_title("m1973-wifi-tray")
+        wi.set_tooltip_text("Wi-Fi 网络设置")
+        wi.connect("activate", lambda *_: subprocess.Popen(["/usr/local/bin/wifi_settings.sh"], stdin=subprocess.DEVNULL))
+        wifi_tray["icon"] = wi
+    except Exception:
+        pass
+    try:
+        bi = Gtk.StatusIcon()
+        bi.set_title("m1973-bt-tray")
+        bi.set_tooltip_text("蓝牙设备")
+        bi.connect("activate", lambda *_: subprocess.Popen(["/usr/local/bin/bt_settings.sh"], stdin=subprocess.DEVNULL))
+        bt_tray["icon"] = bi
+    except Exception:
+        pass
+
+    def draw_wifi_pixbuf(st, level):
+        sz = 48
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sz, sz)
+        cr = cairo.Context(surf)
+        cr.set_antialias(cairo.ANTIALIAS_BEST)
+        cr.set_source_rgb(0.0, 0.0, 0.0)
+        cr.paint()
+        cx, cy = 24.0, 39.0
+        cr.set_line_width(3.4)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        on_col = (0.925, 0.922, 0.902)
+        dim_col = (0.50, 0.495, 0.475)
+        off_col = (0.25, 0.25, 0.28)
+        for idx, rad in enumerate((9.2, 16.0, 22.8)):
+            if st == "connected":
+                col = on_col if level > idx else off_col
+            elif st == "disconnected":
+                col = dim_col
+            else:
+                col = off_col
+            cr.set_source_rgb(*col)
+            cr.new_sub_path()
+            cr.arc(cx, cy, rad, math.radians(225), math.radians(315))
+            cr.stroke()
+        cr.set_source_rgb(*(on_col if st == "connected" else (dim_col if st == "disconnected" else off_col)))
+        cr.arc(cx, cy - 1.5, 2.5, 0, 2 * math.pi)
+        cr.fill()
+        if st == "disconnected":
+            # Subtle diagonal slash (clean monochrome, never a scary desktop red-X computer icon!)
+            cr.set_source_rgb(0.0, 0.0, 0.0)
+            cr.set_line_width(5.6)
+            cr.move_to(11.0, 38.0); cr.line_to(37.0, 14.0); cr.stroke()
+            cr.set_source_rgb(0.784, 0.294, 0.192)
+            cr.set_line_width(2.4)
+            cr.move_to(11.0, 38.0); cr.line_to(37.0, 14.0); cr.stroke()
+        return Gdk.pixbuf_get_from_surface(surf, 0, 0, sz, sz)
+
+    def draw_bt_pixbuf(st):
+        sz = 48
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sz, sz)
+        cr = cairo.Context(surf)
+        cr.set_antialias(cairo.ANTIALIAS_BEST)
+        cr.set_source_rgb(0.0, 0.0, 0.0)
+        cr.paint()
+        col = (0.482, 0.584, 0.698) if st == "connected" else (0.925, 0.922, 0.902)
+        cr.set_source_rgb(*col)
+        cr.set_line_width(3.0)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        # Optical center aligned at y=28.5 to match battery icon!
+        cx, cy = 24.0, 28.5
+        cr.move_to(cx - 7.5, cy - 6.0)
+        cr.line_to(cx + 7.5, cy + 6.5)
+        cr.line_to(cx, cy + 12.5)
+        cr.line_to(cx, cy - 12.5)
+        cr.line_to(cx + 7.5, cy - 6.5)
+        cr.line_to(cx - 7.5, cy + 6.0)
+        cr.stroke()
+        return Gdk.pixbuf_get_from_surface(surf, 0, 0, sz, sz)
+
+    def apply_wireless_tray(wst, wlvl, bst):
+        if wifi_tray["icon"] is not None:
+            sig = (wst, wlvl)
+            if wifi_tray["last_sig"] != sig:
+                pb = draw_wifi_pixbuf(wst, wlvl)
+                if pb is not None:
+                    wifi_tray["icon"].set_from_pixbuf(pb)
+                    wifi_tray["icon"].set_visible(wst != "absent")
+                    wifi_tray["last_sig"] = sig
+        if bt_tray["icon"] is not None:
+            if bt_tray["last_sig"] != bst:
+                if bst == "absent":
+                    bt_tray["icon"].set_visible(False)
+                else:
+                    pb = draw_bt_pixbuf(bst)
+                    if pb is not None:
+                        bt_tray["icon"].set_from_pixbuf(pb)
+                        bt_tray["icon"].set_visible(True)
+                bt_tray["last_sig"] = bst
+        return False
+
+    def poll_wireless_worker():
+        while True:
+            wst, wlvl = "absent", 0
+            try:
+                ifaces = [n for n in os.listdir("/sys/class/net") if n.startswith(("wl", "wlan"))]
+                if ifaces:
+                    p = subprocess.run(["nmcli", "radio", "wifi"], stdin=subprocess.DEVNULL,
+                                       capture_output=True, text=True, timeout=3)
+                    if p.returncode == 0 and "enabled" in (p.stdout or "").lower():
+                        wst = "disconnected"
+                        pw = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SIGNAL", "dev", "wifi"],
+                                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=4)
+                        if pw.returncode == 0:
+                            for ln in (pw.stdout or "").splitlines():
+                                if ln.startswith("yes:"):
+                                    try:
+                                        s = int(ln.split(":", 1)[1].strip())
+                                    except ValueError:
+                                        s = 75
+                                    wst = "connected"
+                                    wlvl = 3 if s >= 70 else (2 if s >= 40 else 1)
+                                    break
+                    else:
+                        wst = "off"
+            except Exception:
+                pass
+            bst = "absent"
+            try:
+                pb = subprocess.run(["bluetoothctl", "list"], stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True, timeout=3)
+                if pb.returncode == 0 and any(ln.startswith("Controller ") for ln in (pb.stdout or "").splitlines()):
+                    ps = subprocess.run(["bluetoothctl", "show"], stdin=subprocess.DEVNULL,
+                                        capture_output=True, text=True, timeout=3)
+                    if ps.returncode == 0 and "Powered: yes" in (ps.stdout or ""):
+                        pc = subprocess.run(["bluetoothctl", "devices", "Connected"], stdin=subprocess.DEVNULL,
+                                            capture_output=True, text=True, timeout=3)
+                        if pc.returncode == 0 and any(ln.startswith("Device ") for ln in (pc.stdout or "").splitlines()):
+                            bst = "connected"
+                        else:
+                            bst = "on"
+            except Exception:
+                pass
+            GLib.idle_add(apply_wireless_tray, wst, wlvl, bst)
+            time.sleep(5.0)
+
+    threading.Thread(target=poll_wireless_worker, daemon=True).start()
+
     # Allow Dock power button to open the same sleek 2x2 OLED Control Sheet via SIGUSR1
     import signal
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda *_: (toggle_power_menu(), True)[1])
