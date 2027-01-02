@@ -13,8 +13,10 @@ export XDG_RUNTIME_DIR=/tmp/runtime-root
 export GSK_RENDERER=cairo
 export LIBGL_ALWAYS_SOFTWARE=1
 export NO_AT_BRIDGE=0
-mkdir -p "$XDG_RUNTIME_DIR" /run/dbus /var/run/dbus /var/lib/NetworkManager /var/log
+mkdir -p "$XDG_RUNTIME_DIR" /run/dbus /var/run/dbus /var/lib/NetworkManager /var/log /sys/fs/cgroup /run/media
 chmod 700 "$XDG_RUNTIME_DIR"
+# Mount cgroup v2 inside chroot so dockerd works out of the box when started
+grep -q ' /sys/fs/cgroup ' /proc/mounts 2>/dev/null || mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null || true
 cd /root 2>/dev/null || true
 
 # Advance the real boot splash progress bar on /dev/fb0 while desktop is still starting
@@ -48,6 +50,76 @@ udevadm trigger --subsystem-match=block >/dev/null 2>&1 || true
 udevadm settle --timeout=5 >/dev/null 2>&1 || true
 splash_progress 64
 
+# Restore persisted state from /dev/sda14 (STRICTLY read-only mount; zero writes during load)
+PERSIST_SSH_MISSING=0
+load_persist() {
+    if [ -e /dev/disk/by-label/m1973-linux ]; then
+        local rdev ldev rreal
+        rdev=$(awk '$2 == "/" {print $1; exit}' /proc/mounts 2>/dev/null || true)
+        ldev=$(readlink -f /dev/disk/by-label/m1973-linux 2>/dev/null || true)
+        rreal=$(readlink -f "$rdev" 2>/dev/null || true)
+        [ -n "$ldev" ] && [ -n "$rreal" ] && [ "$rreal" = "$ldev" ] && return 0
+    fi
+    [ -b /dev/sda14 ] || return 0
+    local mnt=/tmp/.m1973_pmnt
+    local pdir="$mnt/meizu-linux/persist"
+    mkdir -p "$mnt"
+    if ! mount -o ro /dev/sda14 "$mnt" 2>/dev/null; then
+        rmdir "$mnt" 2>/dev/null || true
+        return 0
+    fi
+    if [ -f "$mnt/meizu-linux/rootfs.sqfs" ]; then
+        if [ ! -s "$pdir/ssh/ssh_host_ed25519_key" ]; then
+            PERSIST_SSH_MISSING=1
+        fi
+        if [ -d "$pdir" ]; then
+            echo "[svc] loading persisted state (ro) from /dev/sda14..."
+            if [ -d "$pdir/ssh" ]; then
+                mkdir -p /etc/ssh
+                for f in "$pdir/ssh"/ssh_host_*; do
+                    [ -f "$f" ] || continue
+                    bn=$(basename "$f")
+                    cp -f "$f" "/etc/ssh/$bn" 2>/dev/null || true
+                    case "$bn" in
+                        *.pub) chmod 644 "/etc/ssh/$bn" 2>/dev/null || true ;;
+                        *)     chmod 600 "/etc/ssh/$bn" 2>/dev/null || true ;;
+                    esac
+                done
+            fi
+            if [ -d "$pdir/nm-connections" ]; then
+                mkdir -p /etc/NetworkManager/system-connections
+                for f in "$pdir/nm-connections"/*; do
+                    [ -f "$f" ] || continue
+                    bn=$(basename "$f")
+                    cp -f "$f" "/etc/NetworkManager/system-connections/$bn" 2>/dev/null || true
+                    chmod 600 "/etc/NetworkManager/system-connections/$bn" 2>/dev/null || true
+                done
+            fi
+            if [ -d "$pdir/bluetooth" ]; then
+                mkdir -p /var/lib/bluetooth
+                chmod 700 /var/lib/bluetooth 2>/dev/null || true
+                cp -a "$pdir/bluetooth/." /var/lib/bluetooth/ 2>/dev/null || true
+            fi
+            if [ -s "$pdir/m1973_rotation" ]; then
+                mkdir -p /root/.config
+                cp -f "$pdir/m1973_rotation" /root/.config/m1973_rotation 2>/dev/null || true
+            fi
+            if [ -s "$pdir/m1973_volume" ]; then
+                cp -f "$pdir/m1973_volume" /tmp/m1973_volume 2>/dev/null || true
+            fi
+            if [ -s "$pdir/machine-id" ]; then
+                cp -f "$pdir/machine-id" /etc/machine-id 2>/dev/null || true
+                chmod 444 /etc/machine-id 2>/dev/null || true
+            fi
+        fi
+    fi
+    umount "$mnt" 2>/dev/null || true
+    if [ -d "$mnt" ] && ! awk -v m="$mnt" '$2 == m {found=1} END {exit !found}' /proc/mounts 2>/dev/null; then
+        rmdir "$mnt" 2>/dev/null || true
+    fi
+}
+load_persist
+
 # Ensure kernel request_firmware() resolves into our Alpine rootfs (host initramfs has no /lib/firmware)
 if [ -w /sys/module/firmware_class/parameters/path ] && grep -q ' /mnt/alpine ' /proc/mounts 2>/dev/null; then
     printf '%s' /mnt/alpine/lib/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null || true
@@ -58,7 +130,13 @@ echo "[svc] starting system dbus..."
 sleep 0.4
 
 echo "[svc] generating hostkeys & starting sshd..."
-[ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A >/dev/null 2>&1 || true
+SSH_KEY_GENERATED=0
+if [ ! -f /etc/ssh/ssh_host_ed25519_key ]; then
+    ssh-keygen -A >/dev/null 2>&1 && SSH_KEY_GENERATED=1 || true
+fi
+if [ "$SSH_KEY_GENERATED" = "1" ] || [ "$PERSIST_SSH_MISSING" = "1" ]; then
+    [ -x /usr/local/bin/m1973-persist-save ] && /usr/local/bin/m1973-persist-save ssh >/dev/null 2>&1 || true
+fi
 pgrep -x sshd >/dev/null 2>&1 || /usr/sbin/sshd 2>/dev/null || true
 
 echo "[svc] extracting stock firmware (ro)..."
@@ -121,6 +199,11 @@ XFB
 }
 configure_display_driver
 
+# Safely load peripheral/filesystem helper modules if built (do NOT auto-start adsp/cdsp/slpi yet)
+for m in typec_qcom_pmic qcom_usb_vbus exfat ntfs3 uas fuse btrfs snd_usb_audio hid_multitouch; do
+    modprobe "$m" 2>/dev/null || true
+done
+
 # Qualcomm MPSS/WCN3990 helper daemons MUST run before starting remoteproc_mpss (modem)
 if [ "${ENABLE_MODEM:-0}" = "1" ]; then
     if command -v qrtr-ns >/dev/null 2>&1; then
@@ -162,8 +245,10 @@ fi
 
 # Background WCN3998 Wi-Fi (MPSS remoteproc + rmtfs + tqftpserv + ath10k_snoc with stock board.bin!)
 # Requires board-2.bin* removed (done by extract_firmware.sh) so ath10k loads real stock bdwlan.bin.
+rm -f /run/m1973_mpss_done
 (
     exec >/tmp/wifi_init.log 2>&1
+    trap 'touch /run/m1973_mpss_done 2>/dev/null || true' EXIT
     if [ "${ENABLE_WIFI:-1}" = "1" ] && [ -s /lib/firmware/ath10k/WCN3990/hw1.0/board.bin ] && [ -f /lib/firmware/qcom/sm8150/modem.mdt ]; then
         rm -f /lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin /lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin.zst
         modprobe qcom_q6v5_pas 2>/dev/null || true
@@ -193,6 +278,7 @@ fi
             fi
         done
         sleep 1.0
+        touch /run/m1973_mpss_done 2>/dev/null || true
         modprobe ath10k_core 2>/dev/null || true
         modprobe ath10k_snoc 2>/dev/null || true
         for _ in $(seq 1 30); do
@@ -208,22 +294,35 @@ fi
             nmcli radio wifi on >/dev/null 2>&1 || true
             # Top-right Wi-Fi icon is now rendered natively by hw_buttons.py (unified with wifi_settings.sh)
             pkill -x nm-applet 2>/dev/null || true
-            # Auto-sync clock once Wi-Fi acquires a default route (Alpine may lack active nm-dispatcher)
-            if command -v ntpd >/dev/null 2>&1; then
-                (
-                    for _ in $(seq 1 120); do
-                        if ip route show default dev wlan0 2>/dev/null | grep -q '^default '; then
-                            ntpd -q -n -p ntp.aliyun.com -p pool.ntp.org >/tmp/ntp.log 2>&1 && break
-                        fi
-                        sleep 5
-                    done
-                ) &
-            fi
         else
             echo "[wifi-init] wlan0 did not appear"
         fi
     fi
+    touch /run/m1973_mpss_done 2>/dev/null || true
 ) &
+
+# Periodic NTP sync loop over ANY interface with a default route (never hardcoded to wlan0, no timeout cap)
+if command -v ntpd >/dev/null 2>&1; then
+    (
+        NTP_LOG=/tmp/ntp.log
+        while true; do
+            if ip route show default 2>/dev/null | grep -q '^default '; then
+                ts_start=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date)
+                ntp_out=$(ntpd -q -n -p ntp.aliyun.com -p pool.ntp.org 2>&1)
+                ntp_rc=$?
+                ts_end=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date)
+                printf '[%s -> %s] rc=%d %s\n' "$ts_start" "$ts_end" "$ntp_rc" "$(printf '%s' "$ntp_out" | tr '\n' ' ')" >>"$NTP_LOG"
+                if [ "$ntp_rc" -eq 0 ]; then
+                    sleep 1800
+                else
+                    sleep 20
+                fi
+            else
+                sleep 10
+            fi
+        done
+    ) &
+fi
 
 # BlueZ Bluetooth daemon (Alpine installs bluetoothd under /usr/lib/bluetooth/)
 BT_BIN=""
@@ -241,43 +340,86 @@ fi
         if [ -w /sys/module/firmware_class/parameters/path ] && grep -q ' /mnt/alpine ' /proc/mounts 2>/dev/null; then
             printf '%s' /mnt/alpine/lib/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null || true
         fi
-        # Wait for early-boot hci_qca 0xfc00 retries to finish (~9.2s) before rebinding serial0-0
+        # Wait for early-boot hci_qca 0xfc00 retries to finish (~9.2s) and for MPSS PMU rails to settle
         up_s=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 15)
         [ "$up_s" -lt 12 ] && sleep $(( 12 - up_s ))
-        # Ensure bluetoothd is listening on D-Bus
-        for _ in $(seq 1 10); do
-            pgrep -x bluetoothd >/dev/null 2>&1 && break
-            sleep 0.3
+        for _ in $(seq 1 30); do
+            [ -e /run/m1973_mpss_done ] && break
+            sleep 0.5
         done
-        echo "[bt-init] rebinding serial0-0 (uptime=$(cut -d' ' -f1 /proc/uptime)s)..."
-        printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/unbind 2>/dev/null || true
-        sleep 0.5
-        printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/bind 2>/dev/null || true
-        sleep 3.0
-        # Wait briefly if wifi_init PMU rails were still settling during first rebind (avoids -84 TLV mismatch)
-        if command -v bluetoothctl >/dev/null 2>&1 && ! bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
-            if ! bluetoothctl -- mgmt.extinfo 2>/dev/null | grep -q 'Unconfigured controller'; then
-                echo "[bt-init] retrying serial0-0 bind after PMU settle..."
-                sleep 4.0
-                printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/unbind 2>/dev/null || true
-                sleep 0.6
-                printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/bind 2>/dev/null || true
-                sleep 3.2
+        rfkill unblock bluetooth 2>/dev/null || true
+        # Ensure org.bluez is actually answering on system DBus before rebinding serial0-0
+        for _ in $(seq 1 20); do
+            if pgrep -x bluetoothd >/dev/null 2>&1; then
+                if command -v dbus-send >/dev/null 2>&1; then
+                    dbus-send --system --dest=org.bluez --print-reply / org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break
+                elif command -v bluetoothctl >/dev/null 2>&1; then
+                    bluetoothctl show >/dev/null 2>&1 && break
+                else
+                    break
+                fi
             fi
-        fi
+            sleep 0.4
+        done
+
+        bt_has_ctrl() {
+            command -v bluetoothctl >/dev/null 2>&1 || return 1
+            bluetoothctl list 2>/dev/null | grep -q '^Controller '
+        }
+        bt_is_unconf() {
+            command -v bluetoothctl >/dev/null 2>&1 || return 1
+            bluetoothctl -- mgmt.extinfo 2>/dev/null | grep -qi 'Unconfigured controller' && return 0
+            bluetoothctl -- mgmt.info 2>/dev/null | grep -qi 'Unconfigured controller' && return 0
+            return 1
+        }
+
         if command -v bluetoothctl >/dev/null 2>&1; then
-            if bluetoothctl -- mgmt.extinfo 2>/dev/null | grep -q 'Unconfigured controller'; then
+            round=0
+            for backoff in 2 4 6 8 10; do
+                if bt_has_ctrl || bt_is_unconf; then
+                    echo "[bt-init] controller detected before rebind round $(( round + 1 ))"
+                    break
+                fi
+                round=$(( round + 1 ))
+                echo "[bt-init] rebinding serial0-0 round $round/5 (uptime=$(cut -d' ' -f1 /proc/uptime)s)..."
+                printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/unbind 2>/dev/null || true
+                sleep 0.5
+                printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/bind 2>/dev/null || true
+                sleep 3.0
+                if bt_has_ctrl || bt_is_unconf; then
+                    break
+                fi
+                if [ "$round" -lt 5 ]; then
+                    echo "[bt-init] round $round failed; backing off ${backoff}s..."
+                    sleep "$backoff"
+                fi
+            done
+            if bt_is_unconf; then
                 SER=$(tr ' ' '\n' < /proc/cmdline 2>/dev/null | grep '^androidboot.serialno=' | head -n1 | cut -d= -f2)
                 [ -z "$SER" ] && SER="$(cat /etc/machine-id 2>/dev/null || echo meizu-m1973)"
                 MAC=$(python3 -c 'import hashlib,sys; h=hashlib.sha256(sys.argv[1].encode()).digest(); print(":".join(f"{b:02X}" for b in [(h[0]&0xFC)|0x02,h[1],h[2],h[3],h[4],h[5]]))' "$SER")
                 echo "[bt-init] configuring public-addr $MAC"
                 printf 'menu mgmt\nselect 0\npublic-addr %s\nquit\n' "$MAC" | bluetoothctl >/dev/null 2>&1 || true
                 for _ in $(seq 1 15); do
-                    bluetoothctl list 2>/dev/null | grep -q '^Controller ' && break
+                    bt_has_ctrl && break
                     sleep 0.4
                 done
             fi
-            bluetoothctl power on >/dev/null 2>&1 || true
+            for _ in $(seq 1 15); do
+                bt_has_ctrl && break
+                sleep 0.4
+            done
+            if bluetoothctl power on >/tmp/bt_power.log 2>&1; then
+                echo "[bt-init] power on OK"
+            else
+                echo "[bt-init] power on failed (rc=$?), retrying once: $(cat /tmp/bt_power.log 2>/dev/null | tr '\n' ' ')"
+                sleep 1.5
+                if bluetoothctl power on >/tmp/bt_power.log 2>&1; then
+                    echo "[bt-init] power on OK (retry)"
+                else
+                    echo "[bt-init] power on retry failed (rc=$?): $(cat /tmp/bt_power.log 2>/dev/null | tr '\n' ' ')"
+                fi
+            fi
             echo "[bt-init] list: $(bluetoothctl list 2>/dev/null | tr '\n' ' ')"
             # Top-right Bluetooth icon is now rendered natively by hw_buttons.py (unified with bt_settings.sh)
             pkill -x blueman-applet 2>/dev/null || true
@@ -321,6 +463,36 @@ if ! pgrep -x Xorg >/dev/null 2>&1; then
         sleep 0.2
     done
     sleep 0.4
+fi
+
+# Launch PipeWire + WirePlumber + pipewire-pulse inside the XFCE4 session bus
+if command -v pipewire >/dev/null 2>&1; then
+    (
+        export HOME=/root
+        export XDG_RUNTIME_DIR=/tmp/runtime-root
+        mkdir -p "$XDG_RUNTIME_DIR"
+        chmod 700 "$XDG_RUNTIME_DIR"
+        XPID=$(pidof xfce4-session 2>/dev/null | awk '{print $1}')
+        if [ -n "$XPID" ] && [ -r "/proc/$XPID/environ" ]; then
+            DBUS_ADDR=$(tr '\0' '\n' < "/proc/$XPID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1 | cut -d= -f2-)
+            [ -n "$DBUS_ADDR" ] && export DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR"
+        fi
+        pgrep -x pipewire >/dev/null 2>&1 || pipewire >/tmp/pipewire.log 2>&1 &
+        for _ in $(seq 1 30); do
+            [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break
+            sleep 0.2
+        done
+        if [ -S "$XDG_RUNTIME_DIR/pipewire-0" ]; then
+            if command -v wireplumber >/dev/null 2>&1; then
+                pgrep -x wireplumber >/dev/null 2>&1 || wireplumber >/tmp/wireplumber.log 2>&1 &
+            fi
+            if command -v pipewire-pulse >/dev/null 2>&1; then
+                pgrep -x pipewire-pulse >/dev/null 2>&1 || pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 &
+            fi
+        else
+            echo "[pipewire] socket $XDG_RUNTIME_DIR/pipewire-0 did not appear" >>/tmp/pipewire.log
+        fi
+    ) &
 fi
 
 # Launch terminal, conditional tray applets, and notifyd WITHOUT killing the preseeded panels

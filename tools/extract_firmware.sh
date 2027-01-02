@@ -9,7 +9,8 @@ START_RPROC=1
 MODEM_MNT=/tmp/m1973_modem_ro
 VENDOR_MNT=/tmp/m1973_vendor_ro
 BT_MNT=/tmp/m1973_bt_ro
-mkdir -p "$MODEM_MNT" "$VENDOR_MNT" "$BT_MNT" \
+DSP_MNT=/tmp/m1973_dsp_ro
+mkdir -p "$MODEM_MNT" "$VENDOR_MNT" "$BT_MNT" "$DSP_MNT" \
          "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0" \
          "$TARGET/lib/firmware/qcom/sm8150" \
          "$TARGET/lib/firmware/qca"
@@ -18,11 +19,37 @@ cleanup() {
     umount "$MODEM_MNT" 2>/dev/null || true
     umount "$VENDOR_MNT" 2>/dev/null || true
     umount "$BT_MNT" 2>/dev/null || true
+    umount "$DSP_MNT" 2>/dev/null || true
 }
 trap cleanup EXIT
 
-if [ -b /dev/sde4 ] && mount -o ro /dev/sde4 "$MODEM_MNT" 2>/dev/null; then
-    echo "[fw] mounted /dev/sde4 (modem) ro"
+find_part() {
+    for cand in "$@"; do
+        if [ -b "$cand" ]; then
+            printf '%s' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+copy_rproc_fw() {
+    src_dir="$1"
+    dst_dir="$2"
+    [ -d "$src_dir" ] || return 0
+    for prefix in adsp cdsp slpi; do
+        for f in "$src_dir/$prefix.mdt" "$src_dir/$prefix".b* "$src_dir/$prefix".jsn; do
+            [ -f "$f" ] && cp -f "$f" "$dst_dir/" 2>/dev/null || true
+        done
+    done
+    for f in "$src_dir/venus.mdt" "$src_dir"/venus.b*; do
+        [ -f "$f" ] && cp -f "$f" "$dst_dir/" 2>/dev/null || true
+    done
+}
+
+MODEM_DEV=$(find_part /dev/disk/by-partlabel/modem /dev/sde4 || true)
+if [ -n "$MODEM_DEV" ] && mount -o ro "$MODEM_DEV" "$MODEM_MNT" 2>/dev/null; then
+    echo "[fw] mounted $MODEM_DEV (modem) ro"
     IMG="$MODEM_MNT/image"
     if [ -f "$IMG/wlanmdsp.mbn" ]; then
         cp -f "$IMG/wlanmdsp.mbn" "$TARGET/lib/firmware/qcom/sm8150/"
@@ -48,23 +75,30 @@ if [ -b /dev/sde4 ] && mount -o ro /dev/sde4 "$MODEM_MNT" 2>/dev/null; then
         [ -f "$IMG/mba.mbn" ] && cp -f "$IMG/mba.mbn" "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
         echo "[fw] copied modem.mdt/b*"
     fi
+    copy_rproc_fw "$IMG" "$TARGET/lib/firmware/qcom/sm8150"
 fi
 
-if [ -b /dev/sda20 ] && mount -o ro /dev/sda20 "$VENDOR_MNT" 2>/dev/null; then
-    echo "[fw] mounted /dev/sda20 (vendor) ro"
+VENDOR_DEV=$(find_part /dev/disk/by-partlabel/vendor /dev/sda20 || true)
+if [ -n "$VENDOR_DEV" ] && mount -o ro "$VENDOR_DEV" "$VENDOR_MNT" 2>/dev/null; then
+    echo "[fw] mounted $VENDOR_DEV (vendor) ro"
     VF="$VENDOR_MNT/firmware"
-    for f in a640_gmu.bin a640_zap.mdt a640_zap.b00 a640_zap.b01 a640_zap.b02 a640_zap.elf ipa_fws.mdt ipa_fws.b00 ipa_fws.b01 ipa_fws.b02 ipa_fws.b03 ipa_fws.b04; do
+    [ -f "$VF/a640_gmu.bin" ] && cp -f "$VF/a640_gmu.bin" "$TARGET/lib/firmware/qcom/" 2>/dev/null || true
+    for f in a640_zap.mdt a640_zap.b00 a640_zap.b01 a640_zap.b02 a640_zap.elf; do
+        if [ -f "$VF/$f" ]; then
+            cp -f "$VF/$f" "$TARGET/lib/firmware/qcom/" 2>/dev/null || true
+            cp -f "$VF/$f" "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
+        fi
+    done
+    for f in ipa_fws.mdt ipa_fws.b00 ipa_fws.b01 ipa_fws.b02 ipa_fws.b03 ipa_fws.b04; do
         [ -f "$VF/$f" ] && cp -f "$VF/$f" "$TARGET/lib/firmware/qcom/" 2>/dev/null || true
     done
-    echo "[fw] copied GPU/IPA firmware metadata"
+    copy_rproc_fw "$VF" "$TARGET/lib/firmware/qcom/sm8150"
+    echo "[fw] copied GPU/IPA/DSP firmware metadata"
 fi
 
 # WCN3998 Bluetooth 5.0 firmware: native qcom,wcn3998-bt requests qca/crbtfw21.tlv + qca/crnv21.bin
 # (keep Alpine linux-firmware-qca .zst files intact as fallback; prefer read-only /dev/sde5).
-BT_DEV=""
-for cand in /dev/disk/by-partlabel/bluetooth /dev/sde5; do
-    [ -b "$cand" ] && BT_DEV="$cand" && break
-done
+BT_DEV=$(find_part /dev/disk/by-partlabel/bluetooth /dev/sde5 || true)
 if [ -n "$BT_DEV" ] && mount -o ro "$BT_DEV" "$BT_MNT" 2>/dev/null; then
     echo "[fw] mounted $BT_DEV (bluetooth) ro"
     BI="$BT_MNT/image"
@@ -73,6 +107,14 @@ if [ -n "$BT_DEV" ] && mount -o ro "$BT_DEV" "$BT_MNT" 2>/dev/null; then
         cp -f "$BI/crnv21.bin" "$TARGET/lib/firmware/qca/crnv21.bin"
         echo "[fw] extracted native qca/crbtfw21.tlv & qca/crnv21.bin"
     fi
+fi
+
+DSP_DEV=$(find_part /dev/disk/by-partlabel/dsp /dev/sde9 || true)
+if [ -n "$DSP_DEV" ] && mount -o ro "$DSP_DEV" "$DSP_MNT" 2>/dev/null; then
+    echo "[fw] mounted $DSP_DEV (dsp) ro"
+    copy_rproc_fw "$DSP_MNT" "$TARGET/lib/firmware/qcom/sm8150"
+    copy_rproc_fw "$DSP_MNT/image" "$TARGET/lib/firmware/qcom/sm8150"
+    echo "[fw] checked DSP firmware (adsp/cdsp/slpi/venus)"
 fi
 
 # Re-bind Wi-Fi & start remoteproc_mpss (modem) only when explicitly requested (START_RPROC=1)

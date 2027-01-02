@@ -86,6 +86,25 @@ def read_volume():
         return 60
 
 
+def _apply_volume_backend(val):
+    inject_dbus_env()
+    env = os.environ.copy()
+    env.setdefault("HOME", "/root")
+    env.setdefault("XDG_RUNTIME_DIR", "/tmp/runtime-root")
+    for cmd in (
+        ["wpctl", "set-volume", "--limit", "1.0", "@DEFAULT_AUDIO_SINK@", f"{val}%"],
+        ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{val}%"],
+        ["amixer", "-q", "sset", "Master", f"{val}%"],
+    ):
+        try:
+            p = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5)
+            if p.returncode == 0:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+
+
 def write_volume(val):
     val = max(0, min(100, val))
     try:
@@ -93,15 +112,25 @@ def write_volume(val):
             f.write(str(val))
     except OSError:
         pass
-    for cmd in (
-        ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{val}%"],
-        ["amixer", "-q", "sset", "Master", f"{val}%"],
-    ):
-        try:
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError:
-            pass
+    threading.Thread(target=_apply_volume_backend, args=(val,), daemon=True).start()
     return val
+
+
+def _is_mains_online():
+    for ps_dir in sorted(glob.glob("/sys/class/power_supply/*")):
+        try:
+            with open(os.path.join(ps_dir, "type")) as f:
+                tp = f.read().strip().lower()
+            if tp not in ("usb", "mains"):
+                continue
+            on_p = os.path.join(ps_dir, "online")
+            if os.path.exists(on_p):
+                with open(on_p) as f:
+                    if f.read().strip() == "1":
+                        return True
+        except OSError:
+            continue
+    return False
 
 
 _BATT_EMA_PCT = None
@@ -110,9 +139,23 @@ _BATT_EMA_PCT = None
 def read_battery_status():
     """Read real battery % and charging state from power_supply or PM8150B SPMI ADC."""
     global _BATT_EMA_PCT
-    for cap_p in sorted(glob.glob("/sys/class/power_supply/*/capacity")):
-        base = os.path.dirname(cap_p)
+    mains_online = None
+    for base in sorted(glob.glob("/sys/class/power_supply/*")):
         try:
+            tp_p = os.path.join(base, "type")
+            if not os.path.exists(tp_p):
+                continue
+            with open(tp_p) as f:
+                if f.read().strip().lower() != "battery":
+                    continue
+            sc_p = os.path.join(base, "scope")
+            if os.path.exists(sc_p):
+                with open(sc_p) as f:
+                    if f.read().strip().lower() == "device":
+                        continue
+            cap_p = os.path.join(base, "capacity")
+            if not os.path.exists(cap_p):
+                continue
             with open(cap_p) as f:
                 pct = max(0, min(100, int(f.read().strip())))
             st = ""
@@ -120,8 +163,24 @@ def read_battery_status():
             if os.path.exists(st_p):
                 with open(st_p) as f:
                     st = f.read().strip().lower()
-            charging = st in ("charging", "full")
-            return {"pct": pct, "charging": charging, "volts": None}
+            if st == "charging":
+                charging = True
+            elif st == "full":
+                if mains_online is None:
+                    mains_online = _is_mains_online()
+                charging = mains_online
+            else:
+                charging = False
+            volts = None
+            vn_p = os.path.join(base, "voltage_now")
+            if os.path.exists(vn_p):
+                try:
+                    raw_uv = int(open(vn_p).read().strip())
+                    if raw_uv > 0:
+                        volts = raw_uv / 1e6
+                except Exception:
+                    pass
+            return {"pct": pct, "charging": charging, "volts": volts}
         except Exception:
             continue
 
@@ -220,9 +279,24 @@ def set_backlight_hw(bl_info, brightness=None, bl_power=None):
     return ok
 
 
+def persist_all_sync():
+    if os.path.exists("/usr/local/bin/m1973-persist-save"):
+        try:
+            subprocess.run(
+                ["/usr/local/bin/m1973-persist-save", "all"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=4,
+            )
+        except Exception:
+            pass
+
+
 def reboot_linux_recovery():
     """Invoke ARM64 SYS_reboot(RESTART2, 'recovery') so qcom-pon writes mode-recovery=<0x1>."""
     import ctypes
+    persist_all_sync()
     os.sync()
     libc = ctypes.CDLL(None, use_errno=True)
     LINUX_REBOOT_MAGIC1 = 0xfee1dead
@@ -925,11 +999,17 @@ def run_ui():
 
         def do_reboot_flyme(*_):
             close_menu()
-            subprocess.Popen(["sh", "-c", "sync; /sbin/reboot -f || /bin/busybox reboot -f || echo b > /proc/sysrq-trigger"])
+            def _go():
+                persist_all_sync()
+                subprocess.Popen(["sh", "-c", "sync; /sbin/reboot -f || /bin/busybox reboot -f || echo b > /proc/sysrq-trigger"])
+            threading.Thread(target=_go, daemon=True).start()
 
         def do_poweroff(*_):
             close_menu()
-            subprocess.Popen(["sh", "-c", "sync; /sbin/poweroff -f || /bin/busybox poweroff -f || echo o > /proc/sysrq-trigger"])
+            def _go():
+                persist_all_sync()
+                subprocess.Popen(["sh", "-c", "sync; /sbin/poweroff -f || /bin/busybox poweroff -f || echo o > /proc/sysrq-trigger"])
+            threading.Thread(target=_go, daemon=True).start()
 
         t_reboot_linux = make_tile(
             "reboot_linux", FG_INK, BG_MED,
@@ -1243,7 +1323,12 @@ def run_ui():
         cr.set_antialias(cairo.ANTIALIAS_BEST)
         cr.set_source_rgb(0.0, 0.0, 0.0)
         cr.paint()
-        col = (0.482, 0.584, 0.698) if st == "connected" else (0.925, 0.922, 0.902)
+        if st == "connected":
+            col = (0.482, 0.584, 0.698)
+        elif st == "off":
+            col = (0.40, 0.395, 0.385)
+        else:
+            col = (0.925, 0.922, 0.902)
         cr.set_source_rgb(*col)
         cr.set_line_width(3.0)
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -1322,6 +1407,8 @@ def run_ui():
                             bst = "connected"
                         else:
                             bst = "on"
+                    else:
+                        bst = "off"
             except Exception:
                 pass
             GLib.idle_add(apply_wireless_tray, wst, wlvl, bst)

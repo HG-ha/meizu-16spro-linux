@@ -256,7 +256,7 @@ class CanvasKeyboard:
         self.xdo = XdoPipe()
         atexit.register(self._cleanup)
 
-        self.zh_mode = True
+        self.zh_mode = ("--zh" in sys.argv)
         self.shifted = False
         self.caps_lock = False
         self.page = "alpha"   # alpha | num | sym
@@ -287,6 +287,7 @@ class CanvasKeyboard:
         self.cand_drag_start_x = 0.0
         self.cand_drag_moved = False
         self.last_shift_t = 0.0
+        self._relayout_timer = None
 
         self.kw = 1080
         self.kh = 768
@@ -332,12 +333,19 @@ class CanvasKeyboard:
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, self._on_relayout_sig)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._on_term)
 
+        scr = Gdk.Screen.get_default()
+        if scr is not None:
+            scr.connect("size-changed", self._on_screen_size_changed)
+
         if "--hidden" in sys.argv:
             self.hide_kbd(manual=False)
 
         GLib.idle_add(self._init_atspi)
 
     def _cleanup(self):
+        if self._relayout_timer is not None:
+            GLib.source_remove(self._relayout_timer)
+            self._relayout_timer = None
         self._write_rect_file(False)
         self.xdo.close()
 
@@ -376,7 +384,22 @@ class CanvasKeyboard:
         self._geom = (kx, ky, kx + kw, ky + kh)
         self._write_rect_file(self.visible)
 
+    def _on_screen_size_changed(self, *_):
+        if self._relayout_timer is not None:
+            GLib.source_remove(self._relayout_timer)
+        self._relayout_timer = GLib.timeout_add(150, self._do_debounced_relayout)
+
+    def _do_debounced_relayout(self):
+        self._relayout_timer = None
+        self._position_window()
+        self._rebuild_layout()
+        self.da.queue_draw()
+        return False
+
     def _on_relayout_sig(self, *_):
+        if self._relayout_timer is not None:
+            GLib.source_remove(self._relayout_timer)
+            self._relayout_timer = None
         self._position_window()
         self._rebuild_layout()
         self.da.queue_draw()
@@ -999,6 +1022,7 @@ class CanvasKeyboard:
                     self.cands = []
                     self.expanded = False
                 self.zh_mode = not self.zh_mode
+                self.cand_scroll_x = 0.0
                 self.shifted = False
                 self.caps_lock = False
                 self.page = "alpha"

@@ -86,15 +86,16 @@ reserved-memory:
 | :--- | :--- | :--- | :--- |
 | Wi-Fi | Qualcomm `WCN3998` (`18800000.wifi`, `qmi-chip-id 0x30224`, `board-id 0xff`) | `/dev/sde4` `wlanmdsp.mbn` + `bdwlan.bin`（`Board ver: 11`）→ `board.bin` + `modem.mdt/b*` | **已冷启动实机验证可用（2.4 / 5 GHz VHT80）✅**：Flyme 实机证实加载 `bdwlan.bin`（`0x11`）；原厂 `WLAN.HL.3.0-02768-QCAHLSWMTPLZ-1.212629.1` 固件要求在 STA `WMI_VDEV_START_REQUEST_CMDID` 前先创建 `WMI_PEER_TYPE_BSS` peer（否则 2 ms 返回 `status=0xffffffff`），由 `patches/0001-ath10k-wcn3990-precreate-bss-peer.patch`（仅改动 `mac.c` 并限定 `ATH10K_HW_WCN3990`）在 `vdev_start` 前预建、在 `ath10k_sta_state(NOTEXIST->NONE)` 复用并在异常/卸载时清理。实测 `nmcli` 直连 5 GHz（`585.0 MBit/s VHT-MCS 7 80MHz VHT-NSS 2`, `-36 dBm`）及 2.4 GHz（`-27 dBm`），IPv4/IPv6 双栈、网关/公网 Ping `0%` 丢包、DNS 与 NTP 对时后 HTTPS `200`（`0.074s`）全通 |
 | 蓝牙 | Qualcomm `WCN3998` Cherokee (`uart13`, `hci0`, `SOC 0x40010224`) | `/dev/sde5` `crbtfw21.tlv` / `crnv21.bin`（回退 Alpine `linux-firmware-qca` `.zst`） | **已冷启动实机验证可用（原生蓝牙 5.0 `Version: 0x09`）✅**：DTS 使用上游 `qcom,wcn3998-pmu` / `qcom,wcn3998-bt`，`btqca.c` 原生加载 `qca/crbtfw21.tlv` + `crnv21.bin`；`start_services.sh` 加入 PMU 上电竞态自动重绑重试（冷启动实测自动恢复并绑定 `8A:C1:BD:3A:32:18 BlueZ 5.88 [default]`），右上角统一 OLED 蓝牙图标直达自研 `bt_settings.sh` |
-| GPU | Adreno 640 | `/dev/sda20` `a640_gmu.bin`, `a640_zap.*` | `msm.ko` 已编入，待与显示子系统联调 |
-| 视频编解码 | Qualcomm Venus | `/dev/sde4` `venus.mdt/b*` | `venus-core/dec/enc.ko` + `videocc-sm8150.ko` 已编入，待 DTS 启用验证 |
-| 音频 | 双 **Cirrus `CS35L41`**（`spi8`）+ `AQT1000` + `WSA881x` + `ADSP` | `/dev/sda20` `cs35l41-*.wmfw/.bin` + `/dev/sde4` `adsp.*` | 未适配（无 ALSA 声卡节点） |
-| 线性马达 | **Awinic `AW8697`**（`@0x5a`，reset `GPIO 25`）+ PM8150B `qcom,haptics` | `/dev/sda20` `awinic_haptic_params.bin`, `aw_165..175hz.bin` | 未适配（主线 `aw86927.ko` 已编入待核查兼容） |
+| GPU | Adreno 640 (`2c00000.gpu` / `2c6a000.gmu`) | `/dev/sda20` `a640_gmu.bin`, `a640_zap.*` + Alpine `a630_sqe.fw.zst` | **已冷启动实机验证可用 ✅**：`#19e` 加载 `a630_sqe.fw` + `GMU v2.0.261` + 原厂签名 `a640_zap.mdt`，生成 `/dev/dri/renderD128`；实测 `freedreno FD640` `OpenGL ES 3.2 Mesa 26.3.2` + `libvulkan_freedreno.so` |
+| Type-C / USB OTG | `pm8150b_typec` + `pm8150b_vbus` + `usb_1_dwc3` | — | **已冷启动实机验证可用 ✅**：真机 `dtbo_idx=4` 禁用 `usb_qmp_phy`/`fsa4480`（硬件仅 USB 2.0）；已配 `dr_mode="otg"` + `usb-role-switch` + `pd-disable` + `1.5A` VBUS，`/sys/class/typec/port0` 与 `usb_role/a600000.usb-role-switch` 就绪，PC 连接时自动保持 `device`/`sink`（`172.16.42.1` RNDIS） |
+| 视频编解码 | Qualcomm Venus | `/dev/sde4` `venus.mdt/b*` | `venus-core/dec/enc.ko` 已编入，但上游 `v7.4` `venus/core.c` 尚无 `qcom,sm8150-venus` 匹配 |
+| 音频 | **`CS48L32`**（`spi3` DSP codec）+ 双 **`CS35L41`**（`spi8` 功放） | `/dev/sda20` `cs35l41-*.wmfw/.bin` | 内置扬声器待适配（`dtbo_idx=4` 中 `aqt1000`/`wsa881x`/`tavil` 均 disabled；`SND_SOC_CS35L41_SPI` 模块已编入，缺 `cs48l32` + `sm8150` 声卡驱动）；**蓝牙 A2DP 与 USB 音频已通过 `PipeWire` + `WirePlumber` + `libspa-bluez5` 接入** |
+| 线性马达 | **Awinic `AW8697`**（`i2c7` `@0x5a`，reset `GPIO 25`）+ PM8150B `qcom,haptics` | `/dev/sda20` `awinic_haptic_params.bin` | 未适配（上游 `aw86927.c` 仅认 `0x9270`/`0x9380` CHIPID，不兼容 `aw8697`；`v7.4` 无 `pm8150b-haptics`） |
 | 屏下指纹 | `qcom,qbt1000` / `goodix,fingerprint` | `/dev/sda20` `goodixfp.mdt/b*` | 未适配（需 TZ/TA 与用户态服务） |
-| NFC | `nxp,pn544` | 需核查固件与 NCI I2C 节点 | 未适配（`nxp-nci_i2c.ko` 已编入） |
-| 相机与闪光灯 | Qualcomm CamSS + `qpnp-flash-led-v2` | `/dev/sda20` `CAMERA_ICP.elf` | 未适配（`leds-qcom-flash.ko` 已编入） |
-| 充电与电量计 | `SMB1390` / `SMB1355` + PM8150B FG（`3600 mAh`） | — | 当前用 PM8150B ADC (`vbat_sns`/`usb_in_v_div_16`) 实时估算 %；标准 Fuel Gauge / 快充未接入 |
-| 传感器 / 自动旋转 | `SLPI` 协处理器 | `/dev/sde4` `slpi.mdt/b*` | 未接入（无 IIO 加速度计，已支持手动四向旋转） |
+| NFC | `nxp,pn544` (`i2c4` `@0x28`) + `nxp,p61` eSE (`spi0`) | 无通用固件 bin | 未适配（上游 `nxp-nci/i2c.c` 仅匹配 `nxp,nxp-nci-i2c`） |
+| 相机与闪光灯 | Qualcomm CamSS + `sy7808` | `/dev/sda20` `CAMERA_ICP.elf` | 未适配（`leds-qcom-flash.ko` 已编入） |
+| 充电与电量计 | `SMB1390` / `SMB1355` + PM8150B `fg-gen4` | — | 上游 `v7.4` 无 `pm8150b` charger/FG 驱动；当前用 `pm8150b_adc` 实时估算 %（已过滤外设电池） |
+| 传感器 / 自动旋转 | `SLPI` 协处理器 | `/dev/sde4` `slpi.mdt/b*` | DTS 已暂保持 `disabled`（上游 `qcom_q6v5_pas.c` 默认 `auto_boot=true`，同时拉起 `adsp`/`cdsp`/`slpi` 导致启动负载飙至 `15.5`） |
 | 深度休眠 | `cpuidle` / Suspend-to-RAM | — | 当前 `cpuidle.off=1` 保障稳定 |
 | 蜂窝基带 | `MPSS` (`remoteproc_mpss`) | `/dev/sde4` `modem.mdt/b*` | `#17` 冷启动已由 `wifi-init` 自动拉起 `remoteproc0`（`running`）以服务 WCN3998 Wi-Fi QMI；蜂窝数据拨号未适配 |
 | 温度监测 | 27 路 thermal zone | 内核内置 | **已就绪**（CPU/GPU/WLAN/PMIC 实时温度） |

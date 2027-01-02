@@ -40,7 +40,9 @@ docker run --rm --platform linux/arm64 \
       wpa_supplicant wireless-regdb iw qrtr rmtfs tqftpserv zstd \
       linux-firmware-ath10k linux-firmware-qca \
       bluez blueman blueman-lang \
-      pipewire wireplumber pipewire-pulse pavucontrol pavucontrol-lang xfce4-pulseaudio-plugin \
+      pipewire pipewire-spa-bluez pipewire-alsa wireplumber pipewire-pulse alsa-utils pavucontrol pavucontrol-lang xfce4-pulseaudio-plugin \
+      exfatprogs ntfs-3g dosfstools e2fsprogs f2fs-tools fuse3 parted usbutils udisks2 gvfs flock util-linux-misc \
+      mesa-dri-gallium mesa-vulkan-freedreno \
       xfce4-taskmanager xfce4-taskmanager-lang \
       xfce4-screenshooter xfce4-screenshooter-lang \
       xfce4-notifyd xfce4-notifyd-lang \
@@ -53,7 +55,16 @@ docker run --rm --platform linux/arm64 \
       xfdesktop-lang xfwm4-lang thunar-lang onboard-lang \
       font-dejavu font-noto-cjk \
       openssh bash sudo curl wget git python3 htop fastfetch nano \
-      iproute2 iptables docker-cli
+      iproute2 iptables docker-cli docker-engine containerd runc
+
+    # Grab only the tiny upstream Adreno SQE microcode (16 KiB) without bloating SqFS with 210 MiB of linux-firmware-qcom
+    mkdir -p /lib/firmware/qcom
+    if apk add --no-cache linux-firmware-qcom >/dev/null 2>&1; then
+      cp -f /lib/firmware/qcom/a630_sqe.fw* /tmp/ 2>/dev/null || true
+      apk del --purge linux-firmware-qcom >/dev/null 2>&1 || true
+      mkdir -p /lib/firmware/qcom
+      mv -f /tmp/a630_sqe.fw* /lib/firmware/qcom/ 2>/dev/null || true
+    fi
 
     # Prune non-zh/en translations
     if [ -d /usr/share/locale ]; then
@@ -135,11 +146,11 @@ EndSection
 XCONF
 
     # Copy device scripts & offline Rime Pinyin dictionary
-    cp /tools/gt9886_touch.py /tools/toggle_osk.sh /tools/hw_buttons.py /tools/gen_wallpaper.py /tools/extract_firmware.sh /tools/start_services.sh /tools/rice_desktop.sh /tools/wifi_settings.sh /tools/bt_settings.sh /tools/sound_settings.sh /tools/m1973-rotate /tools/m1973-display.py /tools/m1973-about.py /tools/m1973_kbd.py /usr/local/bin/
+    cp /tools/gt9886_touch.py /tools/toggle_osk.sh /tools/hw_buttons.py /tools/gen_wallpaper.py /tools/extract_firmware.sh /tools/start_services.sh /tools/rice_desktop.sh /tools/wifi_settings.sh /tools/bt_settings.sh /tools/sound_settings.sh /tools/m1973-rotate /tools/m1973-display.py /tools/m1973-about.py /tools/m1973-screenshot.py /tools/m1973-persist-save /tools/m1973_kbd.py /usr/local/bin/
     mkdir -p /usr/local/share
     [ -f /tools/m1973_pinyin.json.gz ] && cp -f /tools/m1973_pinyin.json.gz /usr/local/share/m1973_pinyin.json.gz
-    chmod +x /usr/local/bin/*.py /usr/local/bin/*.sh /usr/local/bin/m1973-rotate
-    sed -i "s/\r$//" /usr/local/bin/*.py /usr/local/bin/*.sh /usr/local/bin/m1973-rotate
+    chmod +x /usr/local/bin/*.py /usr/local/bin/*.sh /usr/local/bin/m1973-rotate /usr/local/bin/m1973-persist-save
+    sed -i "s/\r$//" /usr/local/bin/*.py /usr/local/bin/*.sh /usr/local/bin/m1973-rotate /usr/local/bin/m1973-persist-save
 
     # Bake compressed Style 6 JPEG wallpapers (~335 KB total vs 3.1 MB PNG!)
     mkdir -p /usr/share/backgrounds/meizu
@@ -292,6 +303,13 @@ roots = (
     "qcom_q6v5_adsp.ko", "ath10k_snoc.ko", "ath10k_core.ko",
     "venus-core.ko", "venus-dec.ko", "venus-enc.ko", "videocc-sm8150.ko",
     "aw86927.ko", "leds-qcom-flash.ko", "nxp-nci_i2c.ko", "qcom_battmgr.ko",
+    "typec_qcom_pmic.ko", "qcom_usb_vbus-regulator.ko",
+    "exfat.ko", "ntfs3.ko", "uas.ko", "fuse.ko", "btrfs.ko", "cifs.ko",
+    "snd-usb-audio.ko", "snd-soc-cs35l41-spi.ko", "snd-soc-cs35l41-i2c.ko",
+    "uvcvideo.ko", "r8152.ko", "ax88179_178a.ko", "cdc_ether.ko", "cdc_ncm.ko",
+    "cdc-acm.ko", "cp210x.ko", "ftdi_sio.ko",
+    "hid-multitouch.ko", "hid-logitech.ko", "hid-logitech-dj.ko",
+    "hid-logitech-hidpp.ko", "hid-playstation.ko",
 )
 want = set()
 stack = [k for k in dep if any(k.endswith("/" + r) or k == r for r in roots)]

@@ -1,0 +1,185 @@
+#!/bin/sh
+# Save runtime persistent state to /dev/sda14:/meizu-linux/persist/
+# Only active when booted in SquashFS+tmpfs overlay mode (no-op on dedicated rw LABEL=m1973-linux).
+set -u
+
+TARGET="${1:-all}"
+case "$TARGET" in
+    all|ssh|wifi|bluetooth|rotation|volume|machine-id) ;;
+    *)
+        echo "usage: $0 [all|ssh|wifi|bluetooth|rotation|volume|machine-id]" >&2
+        exit 2
+        ;;
+esac
+
+# Skip cleanly when running on a dedicated rw ext4/btrfs root labelled m1973-linux
+if [ -e /dev/disk/by-label/m1973-linux ]; then
+    ROOT_DEV=$(awk '$2 == "/" {print $1; exit}' /proc/mounts 2>/dev/null || true)
+    LBL_DEV=$(readlink -f /dev/disk/by-label/m1973-linux 2>/dev/null || true)
+    ROOT_REAL=$(readlink -f "$ROOT_DEV" 2>/dev/null || true)
+    if [ -n "$LBL_DEV" ] && [ -n "$ROOT_REAL" ] && [ "$ROOT_REAL" = "$LBL_DEV" ]; then
+        exit 0
+    fi
+fi
+
+[ -b /dev/sda14 ] || exit 0
+
+LOCK_FILE=/run/m1973_persist.lock
+LOCK_DIR=/run/m1973_persist.lock.d
+MNT=/tmp/.m1973_pmnt
+HAVE_DIR_LOCK=0
+MOUNTED=0
+REMOUNTED_RW=0
+
+cleanup() {
+    if [ "$REMOUNTED_RW" = "1" ]; then
+        sync
+        mount -o remount,ro "$MNT" 2>/dev/null || {
+            sleep 0.2
+            sync
+            mount -o remount,ro "$MNT" 2>/dev/null || true
+        }
+    fi
+    if [ "$MOUNTED" = "1" ]; then
+        umount "$MNT" 2>/dev/null || true
+    fi
+    if [ -d "$MNT" ] && ! awk -v m="$MNT" '$2 == m {found=1} END {exit !found}' /proc/mounts 2>/dev/null; then
+        rmdir "$MNT" 2>/dev/null || true
+    fi
+    if [ "$HAVE_DIR_LOCK" = "1" ]; then
+        rmdir "$LOCK_DIR" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir -p /run
+
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK_FILE"
+    flock -w 10 9 || exit 0
+else
+    tries=0
+    while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+        tries=$(( tries + 1 ))
+        [ "$tries" -ge 40 ] && exit 0
+        sleep 0.25
+    done
+    HAVE_DIR_LOCK=1
+fi
+
+mkdir -p "$MNT"
+if ! mount -o ro /dev/sda14 "$MNT" 2>/dev/null; then
+    exit 0
+fi
+MOUNTED=1
+
+if [ ! -f "$MNT/meizu-linux/rootfs.sqfs" ]; then
+    exit 0
+fi
+
+if ! mount -o remount,rw "$MNT" 2>/dev/null; then
+    exit 0
+fi
+REMOUNTED_RW=1
+
+PDIR="$MNT/meizu-linux/persist"
+mkdir -p "$PDIR"
+
+want() {
+    [ "$TARGET" = "all" ] || [ "$TARGET" = "$1" ]
+}
+
+save_file() {
+    src="$1"
+    dst="$2"
+    mode="${3:-}"
+    [ -s "$src" ] || return 0
+    tmp="${dst}.tmp.$$"
+    if cp -f "$src" "$tmp" 2>/dev/null; then
+        [ -n "$mode" ] && chmod "$mode" "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$dst" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+    else
+        rm -f "$tmp" 2>/dev/null || true
+    fi
+}
+
+if want ssh && [ -d /etc/ssh ]; then
+    mkdir -p "$PDIR/ssh"
+    chmod 700 "$PDIR/ssh" 2>/dev/null || true
+    for f in /etc/ssh/ssh_host_*; do
+        [ -f "$f" ] || continue
+        bn=$(basename "$f")
+        case "$bn" in
+            *.pub) save_file "$f" "$PDIR/ssh/$bn" 644 ;;
+            *)     save_file "$f" "$PDIR/ssh/$bn" 600 ;;
+        esac
+    done
+fi
+
+if want wifi && [ -d /etc/NetworkManager/system-connections ]; then
+    # Stage + swap to mirror deletions cleanly (forgotten Wi-Fi stays forgotten).
+    # Never log or print connection file contents or PSKs.
+    STAGE="$PDIR/nm-connections.tmp.$$"
+    OLD="$PDIR/nm-connections.old.$$"
+    rm -rf "$STAGE" "$OLD" 2>/dev/null || true
+    if mkdir -p "$STAGE" && chmod 700 "$STAGE" 2>/dev/null; then
+        for f in /etc/NetworkManager/system-connections/*; do
+            [ -f "$f" ] || continue
+            bn=$(basename "$f")
+            if cp -f "$f" "$STAGE/$bn" 2>/dev/null; then
+                chmod 600 "$STAGE/$bn" 2>/dev/null || true
+            fi
+        done
+        if [ -d "$PDIR/nm-connections" ]; then
+            mv "$PDIR/nm-connections" "$OLD" 2>/dev/null || true
+        fi
+        if mv "$STAGE" "$PDIR/nm-connections" 2>/dev/null; then
+            rm -rf "$OLD" 2>/dev/null || true
+        else
+            [ -d "$OLD" ] && mv "$OLD" "$PDIR/nm-connections" 2>/dev/null || true
+            rm -rf "$STAGE" 2>/dev/null || true
+        fi
+    fi
+fi
+
+if want bluetooth && [ -d /var/lib/bluetooth ]; then
+    bt_nonempty=0
+    for e in /var/lib/bluetooth/* /var/lib/bluetooth/.[!.]*; do
+        [ -e "$e" ] && bt_nonempty=1 && break
+    done
+    if [ "$bt_nonempty" = "1" ] || [ "$TARGET" = "bluetooth" ]; then
+        STAGE="$PDIR/bluetooth.tmp.$$"
+        OLD="$PDIR/bluetooth.old.$$"
+        rm -rf "$STAGE" "$OLD" 2>/dev/null || true
+        if mkdir -p "$STAGE" && chmod 700 "$STAGE" 2>/dev/null; then
+            if [ "$bt_nonempty" = "1" ]; then
+                cp -a /var/lib/bluetooth/. "$STAGE/" 2>/dev/null || true
+            fi
+            if [ -d "$PDIR/bluetooth" ]; then
+                mv "$PDIR/bluetooth" "$OLD" 2>/dev/null || true
+            fi
+            if mv "$STAGE" "$PDIR/bluetooth" 2>/dev/null; then
+                rm -rf "$OLD" 2>/dev/null || true
+            else
+                [ -d "$OLD" ] && mv "$OLD" "$PDIR/bluetooth" 2>/dev/null || true
+                rm -rf "$STAGE" 2>/dev/null || true
+            fi
+        fi
+    fi
+fi
+
+if want rotation; then
+    save_file /root/.config/m1973_rotation "$PDIR/m1973_rotation" 644
+fi
+
+if want volume; then
+    save_file /tmp/m1973_volume "$PDIR/m1973_volume" 644
+fi
+
+if want machine-id; then
+    save_file /etc/machine-id "$PDIR/machine-id" 444
+fi
+
+exit 0

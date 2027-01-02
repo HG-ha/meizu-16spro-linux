@@ -170,6 +170,16 @@ def set_rotation(target):
         f.write(target + "\n")
     with open(ROT_CFG, "w") as f:
         f.write(target + "\n")
+    if os.path.exists("/usr/local/bin/m1973-persist-save"):
+        try:
+            subprocess.Popen(
+                ["/usr/local/bin/m1973-persist-save", "rotation"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
 
     if not live_ok:
         write_fbdev_conf(target)

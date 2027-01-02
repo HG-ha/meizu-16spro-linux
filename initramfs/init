@@ -224,7 +224,17 @@ if [ "$AUTOSTARTED" = "0" ]; then
     fi
 fi
 
-while true; do
-    setsid /bin/sh -i </dev/console >/dev/console 2>&1 || /bin/sh
-    sleep 1
-done
+if [ "$AUTOSTARTED" = "0" ]; then
+    while true; do
+        setsid /bin/sh -i </dev/console >/dev/console 2>&1 || /bin/sh
+        sleep 1
+    done
+else
+    while true; do
+        if [ -c /dev/ttyMSM0 ]; then
+            setsid /bin/sh -i </dev/ttyMSM0 >/dev/ttyMSM0 2>&1 || sleep 5
+        else
+            sleep 60
+        fi
+    done
+fi

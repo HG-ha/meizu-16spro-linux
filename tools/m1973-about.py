@@ -5,6 +5,7 @@ Reads live kernel/sysfs state — never fakes unsupported peripherals.
 """
 import glob
 import os
+import re
 import subprocess
 
 os.environ.setdefault("DISPLAY", ":0")
@@ -27,6 +28,129 @@ label.v-no { color: #7C7B76; font-family: "Noto Sans CJK SC", sans-serif; font-s
 frame.card { background-color: #131317; border: 1px solid #23232A; border-radius: 20px; }
 button { background-color: #18181D; background-image: none; border: 1px solid #2A2A32; border-radius: 18px; color: #ECEBE6; padding: 16px 26px; font-size: 25px; font-weight: 600; }
 """
+
+
+def inject_dbus_env():
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    try:
+        pid = subprocess.check_output(["pidof", "xfce4-session"], text=True).strip().split()[0]
+        with open(f"/proc/{pid}/environ", "rb") as f:
+            for item in f.read().split(b"\x00"):
+                if item.startswith(b"DBUS_SESSION_BUS_ADDRESS="):
+                    os.environ["DBUS_SESSION_BUS_ADDRESS"] = item.split(b"=", 1)[1].decode()
+                    return
+    except Exception:
+        pass
+
+
+def probe_battery_ps():
+    for ps_dir in sorted(glob.glob("/sys/class/power_supply/*")):
+        try:
+            with open(os.path.join(ps_dir, "type")) as f:
+                if f.read().strip().lower() != "battery":
+                    continue
+            sc_p = os.path.join(ps_dir, "scope")
+            if os.path.exists(sc_p):
+                with open(sc_p) as f:
+                    if f.read().strip().lower() == "device":
+                        continue
+            if os.path.exists(os.path.join(ps_dir, "capacity")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def probe_audio():
+    inject_dbus_env()
+    cards = []
+    for p in sorted(glob.glob("/proc/asound/card[0-9]*")):
+        if not os.path.isdir(p):
+            continue
+        cid = os.path.basename(p)
+        try:
+            name = open(os.path.join(p, "id")).read().strip() or cid
+        except OSError:
+            name = cid
+        is_usb = os.path.exists(os.path.join(p, "usbid"))
+        if not is_usb:
+            dev_p = os.path.realpath(f"/sys/class/sound/{cid}/device")
+            is_usb = "usb" in dev_p.lower()
+        cards.append(f"{name}(USB)" if is_usb else name)
+
+    sinks = []
+    try:
+        out = subprocess.check_output(["wpctl", "status"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+        in_audio = False
+        in_sinks = False
+        for raw in out.splitlines():
+            ln = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw)
+            ln = re.sub(r"[│├└─]", " ", ln).strip()
+            if ln == "Audio":
+                in_audio, in_sinks = True, False
+            elif ln in ("Video", "Settings"):
+                in_audio, in_sinks = False, False
+            elif in_audio and ln.startswith("Sinks:"):
+                in_sinks = True
+            elif in_audio and in_sinks and ln.endswith(":"):
+                in_sinks = False
+            elif in_sinks and ln:
+                m = re.match(r"^\*?\s*\d+\.\s*(.+?)(?:\s+\[vol:.*\])?$", ln)
+                if m:
+                    nm = m.group(1).strip()
+                    low = nm.lower()
+                    tag = "BT" if ("bluez" in low or "bluetooth" in low or "a2dp" in low) else ("USB" if "usb" in low else "ALSA")
+                    if "dummy" in low or "auto_null" in low:
+                        continue
+                    sinks.append(f"{nm}[{tag}]")
+    except Exception:
+        pass
+    if not sinks:
+        try:
+            out = subprocess.check_output(["pactl", "list", "sinks"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+            nm = ""
+            for ln in out.splitlines():
+                s = ln.strip()
+                if s.startswith("Name:"):
+                    nm = s.split(":", 1)[1].strip()
+                elif s.startswith("Description:") and nm and "auto_null" not in nm:
+                    desc = s.split(":", 1)[1].strip()
+                    low = (nm + " " + desc).lower()
+                    tag = "BT" if ("bluez" in low or "bluetooth" in low) else ("USB" if "usb" in low else "ALSA")
+                    sinks.append(f"{desc}[{tag}]")
+        except Exception:
+            pass
+
+    if sinks:
+        return f"已上线 · {', '.join(sinks[:2])}", "ok"
+    if cards:
+        return f"ALSA 已上线 · {', '.join(cards[:2])}", "ok"
+    return "内置扬声器未适配 (CS48L32 / CS35L41)；支持蓝牙 A2DP 与 USB 音频", "no"
+
+
+def probe_gpu():
+    has_render = os.path.exists("/sys/class/drm/renderD128") or bool(glob.glob("/sys/class/drm/renderD*"))
+    sw_gl = os.environ.get("LIBGL_ALWAYS_SOFTWARE", "") == "1"
+    renderer = ""
+    try:
+        out = subprocess.check_output(["glxinfo", "-B"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+        for ln in out.splitlines():
+            if "OpenGL renderer string:" in ln:
+                renderer = ln.split(":", 1)[1].strip()
+                break
+    except Exception:
+        pass
+    if renderer:
+        is_sw = sw_gl or ("llvmpipe" in renderer.lower()) or ("softpipe" in renderer.lower())
+        tag = "软件渲染" if is_sw else "硬件加速"
+        extra = " · renderD128" if has_render else ""
+        return f"{renderer} ({tag}{extra})", ("warn" if is_sw else "ok")
+    if has_render:
+        mode = "软件渲染 (LIBGL_ALWAYS_SOFTWARE=1)" if sw_gl else "renderD128 就绪"
+        return f"Adreno 640 / DRM · {mode}", ("warn" if sw_gl else "ok")
+    mode = "软件渲染 (LIBGL_ALWAYS_SOFTWARE=1)" if sw_gl else "待适配"
+    return f"Adreno 640 未上线 · {mode}", "no"
 
 
 def probe_hardware():
@@ -76,9 +200,10 @@ def probe_hardware():
                 break
     except Exception:
         pass
-    has_snd = os.path.exists("/proc/asound/card0")
+    snd_txt, snd_st = probe_audio()
+    gpu_txt, gpu_st = probe_gpu()
     has_accel = bool(glob.glob("/sys/bus/iio/devices/iio:device*/in_accel_x_raw"))
-    has_ps = bool(glob.glob("/sys/class/power_supply/*/capacity"))
+    has_ps = probe_battery_ps()
     has_vbat = bool(glob.glob("/sys/bus/iio/devices/iio:device*/in_voltage_vbat_sns_input"))
 
     rows = [
@@ -90,9 +215,10 @@ def probe_hardware():
         ("Wi-Fi", wlan_txt, wlan_st),
         ("蓝牙", bt_txt, "ok" if has_bt else "no"),
         ("电池电量", "标准 Fuel Gauge" if has_ps else ("PM8150B ADC 电压估算" if has_vbat else "不可用"), "ok" if has_ps else ("warn" if has_vbat else "no")),
-        ("音频功放", "ALSA 声卡已上线" if has_snd else "未适配 (CS35L41 / AQT1000 / ADSP)", "ok" if has_snd else "no"),
+        ("音频输出", snd_txt, snd_st),
         ("自动旋转传感器", "检测到 IIO 加速度计" if has_accel else "未接入 SLPI（支持手动旋转）", "ok" if has_accel else "no"),
-        ("GPU / 视频解码", "待适配 (Adreno 640 / Venus)", "no"),
+        ("GPU / 渲染器", gpu_txt, gpu_st),
+        ("视频解码", "待适配 (Venus)", "no"),
         ("线性马达 / 指纹 / NFC", "待适配 (AW8697 / QBT1000 / PN544)", "no"),
         ("相机 / 闪光灯 / 基带", "待适配 (CamSS / MPSS)", "no"),
     ]

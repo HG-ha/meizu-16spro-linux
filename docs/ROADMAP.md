@@ -32,12 +32,17 @@
 - [x] 修复 **`WCN3998` Wi-Fi (`wlan0`)** 关联与冷启动验收 ✅：定位 `WLAN.HL.3.0-02768` 固件要求在 STA `vdev_start` 前预建 `WMI_PEER_TYPE_BSS` peer（否则返回 `0xffffffff`），提交零调试补丁 `patches/0001-ath10k-wcn3990-precreate-bss-peer.patch` 并切回 Flyme 原厂 `bdwlan.bin`（`0x11`）；冷启动实测 `nmcli` 直连 5 GHz（`585.0 MBit/s VHT-MCS 7 80MHz VHT-NSS 2`）及 2.4 GHz，IPv4/IPv6 双栈、Ping `0%` 丢包、DNS 与 NTP 对时后 HTTPS `200`（`0.074s`）全通；修复 `zh_CN` locale 下 `hw_buttons.py` 与 `m1973-about.py` 英文匹配问题并补入联网自动 NTP 对时
 - [x] 优化冷启动 `bt-init` PMU 上电竞态自动重绑重试 ✅（冷启动实测自动恢复并绑定 `8A:C1:BD:3A:32:18 BlueZ 5.88 [default]`）
 - [x] 切换 DTS 至上游 **`qcom,wcn3998-pmu` / `qcom,wcn3998-bt`**，`btqca.c` 原生加载 `crbtfw21.tlv` / `crnv21.bin`（去掉 `crbtfw01.tlv` 重命名 hack）
-- [ ] 实机运行 `dockerd` 容器验证
+- [x] 实机运行 `dockerd` 容器验证 ✅（挂载 `cgroup2` 后 `dockerd 29.10.2` 初始化通过，`--storage-driver=vfs`）
+- [x] 触控键盘默认英文（`m1973_kbd.py`）、首启单次欢迎终端（`/cache/meizu-linux/.welcomed`）与 `m1973-persist-save` 持久化（SSH 密钥、Wi-Fi、蓝牙、旋转、音量）✅
+- [x] 全套外设内核升级（`CONFIG_BT_LE=y`、`CONFIG_UHID=y`、`CONFIG_EXFAT_FS=y`、`CONFIG_NTFS3_FS=y`、`CONFIG_USB_UAS=y`、`CONFIG_USB_HIDDEV=y`、`SND_USB_AUDIO`/`CS35L41_SPI`/`BTRFS`/`FUSE`/`CIFS`/`HID_*`/`r8152`/`uvcvideo`、`89` 个模块闭包、`exfatprogs`/`ntfs-3g`/`dosfstools`/`e2fsprogs`/`f2fs-tools`/`fuse3`/`parted`/`usbutils`/`udisks2`/`gvfs`/`m1973-screenshot.py`）✅
+- [x] Type-C USB 2.0 双角色 OTG（`pm8150b_typec` + `pm8150b_vbus` 1.5A + `dr_mode="otg"` + `usb-role-switch` + `pd-disable`）实机验证 ✅
+- [x] `PipeWire` + `WirePlumber` + `pipewire-pulse` + `pipewire-spa-bluez` 开机自启、`bt_settings.sh` 异步 `org.bluez.Agent1` 配对代理、`sound_settings.sh` 多声卡/蓝牙 A2DP/USB 音频切换、全天候自动 NTP 与 `bt-init` 5 轮退避重试 ✅
+- [x] **Adreno 640 硬件 GPU（`freedreno FD640` `OpenGL ES 3.2 Mesa 26.3.2` + `libvulkan_freedreno.so`）** 冷启动实机验证 ✅（`a630_sqe.fw.zst` + `a640_gmu.bin` + 原厂签名 `a640_zap.mdt`）
+- [x] 最终镜像 `boot-meizu-m1973-linux.img`（`19e-otg-gpu`，`ff49f257...`）+ `m1973-lite.sqfs`（`306.31 MiB`，`b2f9a908...`）落盘验证 ✅
 
 ## Phase 3 — 原生外设完善（规划中 ⏳）
-- [ ] 将验证通过的 `msm_drm` + `sofef00m` 切为 `=y`，配合 `modesetting` 实现免重启瞬时 XRandR 旋转
-- [ ] 接入 Adreno 640 (`freedreno` Mesa) 与 Venus 视频硬解
-- [ ] 音频（双 **Cirrus `CS35L41`** + `AQT1000` + `WSA881x` + `ADSP`）与 `PM8150B` 标准 Fuel Gauge / `SMB1390` 快充
-- [ ] 接入 `SLPI` 加速度传感器实现重力自动旋转
-- [ ] 线性马达（`AW8697`）、屏下指纹（`QBT1000`/`goodix`）、NFC（`PN544`）、相机/闪光灯与 `cpuidle` 深度休眠
+- [ ] 将验证通过的 `msm_drm` + `sofef00m` 切为 `=y`；实机插入物理 U 盘 / 移动硬盘 / BLE 键鼠 / 蓝牙耳机验收热插拔体验
+- [ ] 独立持久化 ext4 分区方案支持持久 Docker 镜像与无限软件安装
+- [ ] `qcom_q6v5_pas` 为 `sm8150` `adsp`/`cdsp`/`slpi` 启用 `auto_boot = false` 并推进 `CS48L32` + `CS35L41` 内置扬声器、`SLPI` 自动旋转与 `Venus` 适配
+- [ ] `PM8150B` 标准 Fuel Gauge / `SMB1390` 快充、`AW8697` 线性马达、`QBT1000`/`goodix` 指纹、`PN544` NFC、相机/闪光灯与 `cpuidle` 深度休眠
 - [ ] 将 `gt9886` 触控迁入主线内核 IRQ 驱动

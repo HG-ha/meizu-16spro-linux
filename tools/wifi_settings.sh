@@ -158,6 +158,19 @@ def wifi_radio_on():
     return rc == 0 and "enabled" in out.lower()
 
 
+def persist_wifi():
+    if os.path.exists("/usr/local/bin/m1973-persist-save"):
+        try:
+            subprocess.Popen(
+                ["/usr/local/bin/m1973-persist-save", "wifi"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+
+
 def make_signal_icon(sig, active=False):
     da = Gtk.DrawingArea()
     da.set_size_request(44, 38)
@@ -372,7 +385,9 @@ class WifiApp:
             elif resp == 2:
                 self.connect_net(ssid, None, saved=True)
             elif resp == 3:
-                run_cmd(["nmcli", "con", "delete", ssid], timeout=8)
+                rc, _out, _err = run_cmd(["nmcli", "con", "delete", ssid], timeout=8)
+                if rc == 0:
+                    persist_wifi()
                 self.refresh(rescan=False)
             return
 
@@ -419,6 +434,8 @@ class WifiApp:
     def after_connect(self, ssid, rc, err):
         if rc != 0:
             self.show_message(f"连接 {ssid} 失败", err or "请检查密码或驱动日志（/tmp/wifi_init.log）。")
+        else:
+            persist_wifi()
         self.refresh(rescan=False)
 
 
