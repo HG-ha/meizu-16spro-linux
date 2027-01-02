@@ -1083,11 +1083,14 @@ class CanvasKeyboard:
             if Atspi.init() != 0:
                 return False
 
+            # Only true editable input widgets auto-pop the keyboard on bare focus.
+            # Terminals intentionally stay clear on launch/window-switch; gt9886_touch.py
+            # opens the keyboard only when the user taps inside the terminal text area.
             editable_roles = {
-                Atspi.Role.ENTRY, Atspi.Role.PASSWORD_TEXT, Atspi.Role.TERMINAL,
+                Atspi.Role.ENTRY, Atspi.Role.PASSWORD_TEXT,
                 Atspi.Role.TEXT, Atspi.Role.DOCUMENT_TEXT, Atspi.Role.PARAGRAPH,
             }
-            always_editable = {Atspi.Role.PASSWORD_TEXT, Atspi.Role.TERMINAL}
+            always_editable = {Atspi.Role.PASSWORD_TEXT}
 
             def is_editable(acc):
                 if acc is None:

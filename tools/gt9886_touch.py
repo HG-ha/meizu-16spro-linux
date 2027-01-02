@@ -26,6 +26,7 @@ import os
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 I2C_RDWR = 0x0707
@@ -314,6 +315,55 @@ def point_in_kbd(x, y, now):
     return x0 <= x <= x1 and y0 <= y <= y1
 
 
+def maybe_show_kbd_for_terminal_tap(lx, ly, sw_log, sh_log):
+    """Show virtual keyboard ONLY after an explicit clean tap inside the terminal body."""
+    if os.path.exists(KBD_RECT_FILE):
+        return
+    if ly < 100 or ly > sh_log - 132:
+        return
+
+    def _check():
+        try:
+            time.sleep(0.06)
+            if os.path.exists(KBD_RECT_FILE):
+                return
+            env = {"DISPLAY": ":0", "HOME": "/root", "PATH": "/usr/local/bin:/usr/bin:/bin"}
+            wid = subprocess.check_output(
+                ["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL, env=env, timeout=1.0
+            ).strip()
+            if not wid:
+                return
+            cls = subprocess.check_output(
+                ["xdotool", "getwindowclassname", wid], text=True, stderr=subprocess.DEVNULL, env=env, timeout=1.0
+            ).strip().lower()
+            if "xfce4-terminal" not in cls:
+                return
+            geom = subprocess.check_output(
+                ["xdotool", "getwindowgeometry", "--shell", wid],
+                text=True, stderr=subprocess.DEVNULL, env=env, timeout=1.0,
+            )
+            kv = {}
+            for ln in geom.splitlines():
+                if "=" in ln:
+                    k, v = ln.split("=", 1)
+                    kv[k.strip()] = int(v.strip())
+            wx, wy, ww, wh = kv.get("X", 0), kv.get("Y", 0), kv.get("WIDTH", 0), kv.get("HEIGHT", 0)
+            # Exclude 72px xfwm4 titlebar & borders so moving/closing terminal never pops keyboard
+            if (wx + 8 <= lx <= wx + ww - 8) and (wy + 8 <= ly <= wy + wh - 8):
+                # xdotool returns client-area Y (below titlebar) or frame Y depending on WM; check WM frame top too
+                if wy < 100 and ly < 100:
+                    return
+                if not os.path.exists(KBD_RECT_FILE):
+                    subprocess.call(
+                        ["pkill", "-USR1", "-f", "/usr/local/bin/m1973_kbd.py"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+        except Exception:
+            pass
+
+    threading.Thread(target=_check, daemon=True).start()
+
+
 def release_all_touch(ufd, active_slots):
     if not active_slots:
         return
@@ -451,6 +501,17 @@ def main():
                         if debug:
                             print(f"GESTURE 2-finger tap right-click ({mx},{my})", flush=True)
                         emit_right_click(pfd, mx, my)
+                elif (
+                    single_active
+                    and tap_locked
+                    and not long_press_fired
+                    and not suppressed_until_all_up
+                    and not edge_kind
+                    and not point_in_kbd(anchor_lx, anchor_ly, now)
+                ):
+                    rot_end = get_rotation(now)
+                    sw_end, sh_end = (MAX_Y + 1, MAX_X + 1) if rot_end in ("left", "right") else (MAX_X + 1, MAX_Y + 1)
+                    maybe_show_kbd_for_terminal_tap(anchor_lx, anchor_ly, sw_end, sh_end)
                 single_active = False
                 edge_kind = None
                 tap_locked = False
