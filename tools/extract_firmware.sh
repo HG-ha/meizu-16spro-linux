@@ -31,7 +31,13 @@ if [ -b /dev/sde4 ] && mount -o ro /dev/sde4 "$MODEM_MNT" 2>/dev/null; then
     if [ -f "$IMG/bdwlan.bin" ]; then
         cp -f "$IMG/bdwlan.bin" "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0/board.bin" 2>/dev/null || true
         cp -f "$IMG/bdwlan."* "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
-        echo "[fw] copied bdwlan.*"
+        # CRITICAL on m1973 (WCN3998, qmi-chip-id=0x30224, board-id=0xff):
+        # Upstream board-2.bin.zst has a generic 'bus=snoc,qmi-board-id=ff' entry for WCN3990
+        # that crashes wlan_process (WCSS_WLAN1_GDSCR.PWR_ON / CCPM SRPLL lock failed).
+        # Removing board-2.bin* forces ath10k_snoc to load the real stock board.bin (bdwlan.bin)!
+        rm -f "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin" \
+              "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin.zst"
+        echo "[fw] copied stock bdwlan.bin -> board.bin (removed incompatible board-2.bin*)"
     fi
     # Copy MPSS modem firmware if present (needed by remoteproc_mpss / WCN3990 QMI)
     if [ -f "$IMG/modem.mdt" ]; then
@@ -50,9 +56,8 @@ if [ -b /dev/sda20 ] && mount -o ro /dev/sda20 "$VENDOR_MNT" 2>/dev/null; then
     echo "[fw] copied GPU/IPA firmware metadata"
 fi
 
-# WCN3998 Bluetooth 5.0 firmware: under qcom,wcn3990-bt binding the kernel computes
-# rom_ver=0x01 for SOC 0x40010224 and requests qca/crbtfw01.tlv + qca/crnv01.bin.
-# Prefer read-only stock bluetooth partition (/dev/sde5), fall back to Alpine linux-firmware-qca .zst.
+# WCN3998 Bluetooth 5.0 firmware: native qcom,wcn3998-bt requests qca/crbtfw21.tlv + qca/crnv21.bin
+# (keep Alpine linux-firmware-qca .zst files intact as fallback; prefer read-only /dev/sde5).
 BT_DEV=""
 for cand in /dev/disk/by-partlabel/bluetooth /dev/sde5; do
     [ -b "$cand" ] && BT_DEV="$cand" && break
@@ -61,16 +66,10 @@ if [ -n "$BT_DEV" ] && mount -o ro "$BT_DEV" "$BT_MNT" 2>/dev/null; then
     echo "[fw] mounted $BT_DEV (bluetooth) ro"
     BI="$BT_MNT/image"
     if [ -f "$BI/crbtfw21.tlv" ] && [ -f "$BI/crnv21.bin" ]; then
-        cp -f "$BI/crbtfw21.tlv" "$TARGET/lib/firmware/qca/crbtfw01.tlv"
-        cp -f "$BI/crnv21.bin" "$TARGET/lib/firmware/qca/crnv01.bin"
-        echo "[fw] extracted crbtfw21.tlv/crnv21.bin -> qca/crbtfw01.tlv & crnv01.bin"
+        cp -f "$BI/crbtfw21.tlv" "$TARGET/lib/firmware/qca/crbtfw21.tlv"
+        cp -f "$BI/crnv21.bin" "$TARGET/lib/firmware/qca/crnv21.bin"
+        echo "[fw] extracted native qca/crbtfw21.tlv & qca/crnv21.bin"
     fi
-fi
-if [ ! -s "$TARGET/lib/firmware/qca/crbtfw01.tlv" ] && [ -f "$TARGET/lib/firmware/qca/crbtfw21.tlv.zst" ] && command -v zstd >/dev/null 2>&1; then
-    zstd -dfq "$TARGET/lib/firmware/qca/crbtfw21.tlv.zst" -o "$TARGET/lib/firmware/qca/crbtfw01.tlv" 2>/dev/null || true
-fi
-if [ ! -s "$TARGET/lib/firmware/qca/crnv01.bin" ] && [ -f "$TARGET/lib/firmware/qca/crnv21.bin.zst" ] && command -v zstd >/dev/null 2>&1; then
-    zstd -dfq "$TARGET/lib/firmware/qca/crnv21.bin.zst" -o "$TARGET/lib/firmware/qca/crnv01.bin" 2>/dev/null || true
 fi
 
 # Re-bind Wi-Fi & start remoteproc_mpss (modem) only when explicitly requested (START_RPROC=1)

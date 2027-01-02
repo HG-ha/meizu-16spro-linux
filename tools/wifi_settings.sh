@@ -56,7 +56,7 @@ def wifi_ifaces():
 
 def run_cmd(args, timeout=15):
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
         return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
     except Exception as e:
         return 1, "", str(e)
@@ -231,9 +231,9 @@ class WifiApp:
             self._updating_sw = False
             self.l_sub.set_text("USB 调试网络 172.16.42.1 在线 · 未检测到 wlan 接口")
             self.show_message(
-                "Wi-Fi 硬件驱动适配中（WCN3998）",
-                "当前内核尚未注册 wlan 无线网卡接口（依赖 remoteproc_mpss + ath10k_snoc 固件就绪，当前调试到 WCSS_WLAN1_GDSCR.PWR_ON）。\n"
-                "驱动就绪后点击「重新扫描」即可自动发现周边热点并单点连接。",
+                "Wi-Fi 硬件未上线（WCN3998）",
+                "当前内核尚未注册 wlan 无线网卡接口（依赖 remoteproc0 + ath10k_snoc 与 stock board.bin）。\n"
+                "请检查 /tmp/wifi_init.log，待驱动就绪后点击「重新扫描」即可自动发现热点。",
             )
             return
 

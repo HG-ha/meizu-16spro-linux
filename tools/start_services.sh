@@ -146,9 +146,79 @@ if [ "${ENABLE_MODEM:-0}" = "1" ]; then
 fi
 
 # NetworkManager + wpa_supplicant (usb0 stays unmanaged in 10-m1973.conf!)
+if command -v wpa_supplicant >/dev/null 2>&1; then
+    pgrep -x wpa_supplicant >/dev/null 2>&1 || wpa_supplicant -u -s -O /run/wpa_supplicant >/tmp/wpa.log 2>&1 &
+fi
 if command -v NetworkManager >/dev/null 2>&1; then
     pgrep -x NetworkManager >/dev/null 2>&1 || NetworkManager >/tmp/nm.log 2>&1 &
 fi
+
+# Background WCN3998 Wi-Fi (MPSS remoteproc + rmtfs + tqftpserv + ath10k_snoc with stock board.bin!)
+# Requires board-2.bin* removed (done by extract_firmware.sh) so ath10k loads real stock bdwlan.bin.
+(
+    exec >/tmp/wifi_init.log 2>&1
+    if [ "${ENABLE_WIFI:-1}" = "1" ] && [ -s /lib/firmware/ath10k/WCN3990/hw1.0/board.bin ] && [ -f /lib/firmware/qcom/sm8150/modem.mdt ]; then
+        rm -f /lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin /lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin.zst
+        modprobe qcom_q6v5_pas 2>/dev/null || true
+        for _ in $(seq 1 15); do
+            [ -e /sys/class/remoteproc/remoteproc0/state ] && break
+            sleep 0.2
+        done
+        if command -v tqftpserv >/dev/null 2>&1; then
+            pgrep -x tqftpserv >/dev/null 2>&1 || tqftpserv >/tmp/tqftpserv.log 2>&1 &
+        fi
+        if command -v rmtfs >/dev/null 2>&1; then
+            pgrep -x rmtfs >/dev/null 2>&1 || rmtfs -r -P -s >/tmp/rmtfs.log 2>&1 &
+        fi
+        sleep 0.8
+        for rp in /sys/class/remoteproc/remoteproc*; do
+            [ -r "$rp/name" ] || continue
+            nm=$(cat "$rp/name" 2>/dev/null || true)
+            st=$(cat "$rp/state" 2>/dev/null || true)
+            if [ "$st" = "offline" ] && echo "$nm" | grep -qiE "modem|mpss|4080000"; then
+                printf '%s' "qcom/sm8150/modem.mdt" > "$rp/firmware" 2>/dev/null || true
+                echo "[wifi-init] starting $(basename "$rp") ($nm)..."
+                echo start > "$rp/state" 2>/dev/null || true
+                for _ in $(seq 1 20); do
+                    [ "$(cat "$rp/state" 2>/dev/null)" = "running" ] && break
+                    sleep 0.2
+                done
+            fi
+        done
+        sleep 1.0
+        modprobe ath10k_core 2>/dev/null || true
+        modprobe ath10k_snoc 2>/dev/null || true
+        for _ in $(seq 1 30); do
+            [ -d /sys/class/net/wlan0 ] && break
+            sleep 0.3
+        done
+        if [ -d /sys/class/net/wlan0 ]; then
+            echo "[wifi-init] wlan0 ONLINE ($(cat /sys/class/net/wlan0/address 2>/dev/null))"
+            for _ in $(seq 1 20); do
+                nmcli general status >/dev/null 2>&1 && break
+                sleep 0.3
+            done
+            nmcli radio wifi on >/dev/null 2>&1 || true
+            export DISPLAY=:0 HOME=/root XDG_RUNTIME_DIR=/tmp/runtime-root
+            for _ in $(seq 1 60); do
+                XPID=$(pidof xfce4-session 2>/dev/null | awk '{print $1}')
+                if [ -n "$XPID" ] && [ -r "/proc/$XPID/environ" ]; then
+                    BUS=$(tr '\0' '\n' < "/proc/$XPID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1 | cut -d= -f2-)
+                    if [ -n "$BUS" ]; then
+                        export DBUS_SESSION_BUS_ADDRESS="$BUS"
+                        break
+                    fi
+                fi
+                sleep 0.5
+            done
+            if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
+                nohup nm-applet >/tmp/nm-applet.log 2>&1 &
+            fi
+        else
+            echo "[wifi-init] wlan0 did not appear"
+        fi
+    fi
+) &
 
 # BlueZ Bluetooth daemon (Alpine installs bluetoothd under /usr/lib/bluetooth/)
 BT_BIN=""
@@ -186,17 +256,26 @@ fi
                 MAC=$(python3 -c 'import hashlib,sys; h=hashlib.sha256(sys.argv[1].encode()).digest(); print(":".join(f"{b:02X}" for b in [(h[0]&0xFC)|0x02,h[1],h[2],h[3],h[4],h[5]]))' "$SER")
                 echo "[bt-init] configuring public-addr $MAC"
                 printf 'menu mgmt\nselect 0\npublic-addr %s\nquit\n' "$MAC" | bluetoothctl >/dev/null 2>&1 || true
-                sleep 0.8
+                for _ in $(seq 1 15); do
+                    bluetoothctl list 2>/dev/null | grep -q '^Controller ' && break
+                    sleep 0.4
+                done
             fi
             bluetoothctl power on >/dev/null 2>&1 || true
             echo "[bt-init] list: $(bluetoothctl list 2>/dev/null | tr '\n' ' ')"
             if bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
                 export DISPLAY=:0 HOME=/root XDG_RUNTIME_DIR=/tmp/runtime-root
-                XPID=$(pidof xfce4-session 2>/dev/null | awk '{print $1}')
-                if [ -n "$XPID" ] && [ -r "/proc/$XPID/environ" ]; then
-                    BUS=$(tr '\0' '\n' < "/proc/$XPID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1 | cut -d= -f2-)
-                    [ -n "$BUS" ] && export DBUS_SESSION_BUS_ADDRESS="$BUS"
-                fi
+                for _ in $(seq 1 60); do
+                    XPID=$(pidof xfce4-session 2>/dev/null | awk '{print $1}')
+                    if [ -n "$XPID" ] && [ -r "/proc/$XPID/environ" ]; then
+                        BUS=$(tr '\0' '\n' < "/proc/$XPID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1 | cut -d= -f2-)
+                        if [ -n "$BUS" ]; then
+                            export DBUS_SESSION_BUS_ADDRESS="$BUS"
+                            break
+                        fi
+                    fi
+                    sleep 0.5
+                done
                 if command -v blueman-applet >/dev/null 2>&1 && ! pgrep -x blueman-applet >/dev/null 2>&1; then
                     nohup blueman-applet >/tmp/blueman-applet.log 2>&1 &
                 fi

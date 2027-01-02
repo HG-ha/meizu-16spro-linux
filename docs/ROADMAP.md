@@ -10,7 +10,7 @@
 - [x] Goodix GT9886 10 指多点 + `20px` 防抖锚点 + 长按右键 + 双指轻点右键 + 双指自然滚动 + Thunar 单击打开
 - [x] 实体按键（短按息屏 / 长按 2×2 面板 / 音量 HUD / 组合键键盘）+ `reboot -f` / `poweroff -f`
 - [x] `pm8150b_adc` 真实电池电压 (`vbat_sns`) / USB 输入 (`usb_in_v_div_16`) 与 27 路温度监测
-- [x] **免分区持久化直进桌面**：`339.9 MB` `zstd` SquashFS 落盘 `/dev/sda14` (`cache`)，`tmpfs` overlay 2 GB
+- [x] **免分区持久化直进桌面**：`262.30 MiB` `xz` SquashFS（`m1973-lite.sqfs`）落盘 `/dev/sda14` (`cache`)，`tmpfs` overlay 2 GB
 - [x] `LinuxBoot.apk` v2.1（检测/备份/SHA-256 刷入/部署 `cache`/Magisk 防还原/一键重置/一键还原）+ PC `install-linux.ps1`
 - [x] M4 Mac 缓存编译镜像 `m1973-builder:24.04`（增量构建 **~4 秒**）
 
@@ -26,9 +26,9 @@
 - [x] 实机验收 `重启 Linux`（`SYS_reboot(RESTART2, "recovery")` -> PM8150 PON `mode-recovery = <0x1>`，**8 秒**直回 Linux）
 - [x] 实机打通 **`WCN3998` 蓝牙 5.0（`hci0`）**：`crbtfw21.tlv/crnv21.bin` → `qca/crbtfw01.tlv/crnv01.bin`、启动后重绑 `serial0-0` 完成 `QCA setup on UART is completed`、`menu mgmt` 写入基于 `serialno` 派生的稳定 LAA MAC 并实测实时扫描周边 BT/BLE 设备
 - [x] 完成 `start_services.sh` / `extract_firmware.sh` / `hw_buttons.py` / `rice_desktop.sh` 自动化集成（`--preseed` 预置 XFCE4 XML + 屏蔽 `nm-applet`/`blueman` 早启 + 自动加载 `msm_drm` + 纯 `modesetting` + `monitorDSI-1` 壁纸 + 直接 `fb0/blank=4/0` 真息屏 + 自动初始化蓝牙 5.0）
-- [x] 完成 `m1973-lite.sqfs` 最终重打包落盘 `/dev/sda14`（`262.26 MiB`，`201.5 MiB` 可用，SHA-256 `34236ef444b9f8733e167900e66f95190016ebc6c3d7b4f7d618490459153b5b`）及**冷重启端到端验收 ✅**（首帧 `panel-1=96px` / `panel-2=128px`、`DSI-1`、`ae94000.dsi.0` 亮度滑块与 `fb0/blank=4/0` 硬件息屏、`WCN3998` 蓝牙 5.0 `8A:C1:BD:3A:32:18` 实时扫描、`m1973-rotate` 横竖屏切换与触控矩阵对齐、英文键盘 X11 keysym 特殊符号、终端不误弹键盘全通过）
-- [ ] 下次重打包移除 `rice_desktop.sh` 启动终端时的 `--geometry=56x23+36+122`（让其直接沿用 `xfce4-terminal.xml` 的 `54x22+40+120` 宽窗口）
-- [ ] 修复 `WCN3998` `wlan_process` `WCSS_WLAN1_GDSCR.PWR_ON` 超时 / `CCPM: SRPLL lock failed`（46 个 QMI 服务与 `chip_id 0x30224` 已打通，需 Mac 构建机配合检查 DTS/内核 `qcom,wcn3998` 与 `vdd-0.8-cx-mx` 供电时序）
+- [x] 完成 `m1973-lite.sqfs` 最终重打包落盘 `/dev/sda14`（`275,046,400` B / `262.30 MiB` `xz` `1 MiB` 块，`201.5 MiB` 可用，SHA-256 `03497943d3a9ae1e9db477e0dc53b61419c5460adca7517bce74eb94e789feb9`）及 **`#17` 内核冷重启全链路验收 ✅**（`card1-DSI-1`、`ae94000.dsi.0` 硬件背光与 `fb0/blank=4/0`、`panel-1=96px`/`panel-2=128px`、`.Xresources` + `xrdb Xft.dpi: 256` 修复后的居中 `932×805` 宽终端、键盘默认隐藏、`WCN3998` Wi-Fi 与原生蓝牙 5.0 同时在线）
+- [x] 彻底修复 **`WCN3998` Wi-Fi (`wlan0`)**（`#17` 开启 `CONFIG_ATH10K_DEBUG=y` 定位出 Alpine `board-2.bin.zst` 的通用 `qmi-board-id=ff` 导致 `WCSS_WLAN1_GDSCR.PWR_ON` / `CCPM: SRPLL lock failed`；移除 `board-2.bin*` 后强制加载真机 `bdwlan.bin` → `board.bin`，冷启动自动拉起 `remoteproc0` + `ath10k_snoc` + `wpa_supplicant` + `nm-applet` 并扫描到 23 个 2.4/5 GHz 热点）
+- [x] 切换 DTS 至上游 **`qcom,wcn3998-pmu` / `qcom,wcn3998-bt`**，`btqca.c` 原生加载 `crbtfw21.tlv` / `crnv21.bin`（去掉 `crbtfw01.tlv` 重命名 hack）并等待 `bluetoothctl list` 就绪后再拉起 `blueman-applet`
 - [ ] 实机运行 `dockerd` 容器验证
 
 ## Phase 3 — 原生外设完善（规划中 ⏳）

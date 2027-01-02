@@ -51,7 +51,7 @@
 
 | 维度 | 核心能力 |
 | :--- | :--- |
-| **脱离电脑直进桌面** | `339.9 MB` `zstd` SquashFS 精简桌面（`m1973-lite.sqfs`）存放在未加密 `/dev/sda14`（`cache`），`tmpfs` overlay 层提供 `2 GB` 可写运行空间、重启洁净如新；也支持独立 `LABEL=m1973-linux` ext4 分区完整持久化 |
+| **脱离电脑直进桌面** | `262.30 MiB` `xz` SquashFS 精简桌面（`m1973-lite.sqfs`）存放在未加密 `/dev/sda14`（`cache`），`tmpfs` overlay 层提供 `2 GB` 可写运行空间、重启洁净如新；也支持独立 `LABEL=m1973-linux` ext4 分区完整持久化 |
 | **仪式感开机闪屏** | `initramfs/splash.fb.gz`（仅 `45.9 KB`），`0.03s` 直绘 `1080×2232` 纯黑 AMOLED 闪屏，分段真实进度条（`12→56%` 挂载 → `64→96%` 服务与桌面初始化），在 Xorg 接管 `/dev/fb0` 前干净收尾 |
 | **「玄墨 · 石墨」工业 UI** | Neon 审计重构的 Leica / Braun 极简美学：纯黑 `#000000` 融边、`#ECEBE6` 暖白排版、单点 `#C84B31` 朱砂点缀、5 枚统一 `1.8px` 单色 SVG Dock（`终端 · 文件 · 浏览器 │ 键盘 · 电源`）与压缩版 JPEG Style 6 壁纸（`-90%` 体积） |
 | **手机级触控手势** | Goodix GT9886 I2C Doze 解锁（`0x30F0=0xAA`）+ `uinput` 10 指 MT Protocol B：`20px` 点击防抖锚点、**长按 550ms 右键菜单**、**双指轻点右键**、**双指自然滚动**、Thunar 单击打开、`36px / 450ms` 双击容差 |
@@ -67,17 +67,17 @@
 | :--- | :--- | :---: | :--- |
 | CPU / 内存 | SM8150-AC (8 核) / 6 GB LPDDR4X | ✅ | 8/8 在线，`cpuidle.off=1` |
 | UFS 存储 | Samsung `KLUDG4UHDB-B2D1` (128 GB) | ✅ | 全部 6 个 LUN（`sda`–`sdf`）识别 |
-| 显示 & 开机闪屏 | `simple-framebuffer` (`1080×2232`) | ✅ | `45.9 KB` OLED 闪屏 + 进度条 + XFCE4 |
+| 显示 & 开机闪屏 | `msm_drm` + `sofef00m-m1973` (`card1-DSI-1`) | ✅ | `45.9 KB` OLED 闪屏 + 纯 `modesetting` `1080×2232` + `ae94000.dsi.0` 硬件背光/真息屏 + XRandR 四向瞬时旋转 |
 | USB 网络 | `a600000.dwc3` + ConfigFS RNDIS | ✅ | `172.16.42.1` (`<1ms`)，始终保留救援 Shell |
 | 触控 & 手势 | Goodix GT9886 (`i2c17` @ `0x5d`) | ✅ | 10 指 MT + 防抖 + 长按右键 + 双指滚动 |
 | 实体按键 | `pm8941_pwrkey` / `resin` / `gpio-keys` | ✅ | 短按息屏 / 长按菜单 / 音量 HUD / 组合键键盘 |
 | 电池电压 / 充电 | `pm8150b_adc` (`vbat_sns`, `usb_in`) | ✅ | 实测 `4.23V` / `4.49V` USB 输入实时显示 |
 | 温度监控 | `qcom-spmi-temp-alarm` + TSENS | ✅ | 27 路 SoC / PMIC 实时温区 |
-| 免分区直进桌面 | `/dev/sda14` (`cache`) SquashFS + overlay | ✅ | `339.9 MB` `zstd`，余 `123.3 MB`，脱离电脑直进 |
-| `rmtfs` / MPSS | `rmtfs_mem@9fa00000` + `modem.mdt` | ✅ | `/dev/qcom_rmtfs_mem1` 就绪，`modem` 可启动 |
-| Wi-Fi | WCN3990 (`ath10k_snoc`) | 🚧 | 已完成 QMI 握手（`chip_id 0x30224`），待解决 `WCSS_WLAN1_GDSCR`/`SRPLL`（默认 `ENABLE_MODEM=0` 避免崩溃循环） |
-| 蓝牙 | WCN3990 Cherokee (`uart13`) | 🚧 | `hci0` 已注册，`0xfc00` 超时排查中 |
-| GPU / 原生 DRM / 音频 | Adreno 640 / `sofef00m` / `cs48l32` | ⏳ | 规划中 |
+| 免分区直进桌面 | `/dev/sda14` (`cache`) SquashFS + overlay | ✅ | `262.30 MiB` `xz`（SHA-256 `03497943...`），余 `201.5 MiB`，脱离电脑直进 |
+| `rmtfs` / MPSS | `rmtfs_mem@9fa00000` + `modem.mdt` | ✅ | `/dev/qcom_rmtfs_mem1` 就绪，`remoteproc0` 开机自动拉起 |
+| Wi-Fi | `WCN3998` (`ath10k_snoc` + 真机 `bdwlan.bin`) | ✅ | 已移除冲突的 `board-2.bin*`，冷启动自动上线 `wlan0` 并扫描 2.4/5 GHz 热点（含 `1170 Mbit/s` 5 GHz） |
+| 蓝牙 | `qcom,wcn3998-bt` (`uart13`, `hci0`) | ✅ | 原生加载 `crbtfw21.tlv`/`crnv21.bin`，BT 5.0（`Version: 0x09`）+ 稳定 LAA MAC + `blueman-applet` 自动就绪 |
+| GPU / 音频 / 传感 / 快充 | Adreno 640 / Venus / `CS35L41` / `SLPI` / `AW8697` | ⏳ | 规划中（见 [docs/ROADMAP.md](docs/ROADMAP.md)） |
 
 ---
 
@@ -100,7 +100,7 @@
 | [docs/HARDWARE.md](docs/HARDWARE.md) | 硬件参数、UFS 分区表、`rmtfs_mem@9fa00000` 与 `pm8150b_adc` 笔记 |
 | [docs/BUILD_AND_FLASH.md](docs/BUILD_AND_FLASH.md) | 缓存镜像编译、系统定制与安全刷写步骤 |
 | [docs/USAGE.md](docs/USAGE.md) | 触控手势、实体按键、控制面板与排错手册 |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Wi-Fi `SRPLL`、蓝牙 `0xfc00`、原生 DRM 与独立分区路线图 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 已验收里程碑及 GPU / 音频 / 传感器 / 独立分区路线图 |
 
 ---
 

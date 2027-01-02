@@ -50,10 +50,10 @@ chroot /mnt/alpine /usr/bin/python3 /usr/local/bin/hw_buttons.py >/tmp/hw_button
 - **`Wi-Fi 与网络设置`**（`/usr/local/bin/wifi_settings.sh`）：检测到 `wlan*` 后自动扫描连接；未就绪时诚实提示。
 - **`显示与屏幕旋转`**（`/usr/local/bin/m1973-display.py`）：支持四向切换（`normal`/`left`/`right`/`inverted`），同步壁纸、触控坐标映射与键盘布局；`msm_drm` 就绪后支持免重启 XRandR 瞬时旋转与真实亮度滑块。
 - **`关于本机`**（`/usr/local/bin/m1973-about.py`）：动态探测内核、内存、显示、背光、Wi-Fi、蓝牙、电池与各外设状态。
-- **`#19` 内核子系统默认状态**：
-  - 显示（`msm_drm` + `sofef00m-m1973` + 纯 `modesetting`）与蓝牙（`WCN3998` BT 5.0）已集成进 `start_services.sh` 自动启动（可用 `ENABLE_MSM_DRM=0` / `ENABLE_BT=0` 禁用）。
-  - Wi-Fi（`WCN3998` / `ath10k_snoc`）因 `wlan_process` `WCSS_WLAN1_GDSCR.PWR_ON` 尚未解决，默认 `ENABLE_MODEM=0`；手动复现调试：`ENABLE_MODEM=1` 或 `rmtfs -r -P -s & tqftpserv & modprobe qcom_q6v5_pas && modprobe ath10k_snoc`（勿与 `msm_drm` 同时长时间触发恢复循环）。
-  - 蓝牙 5.0 若需手动重新初始化：确保 `/sys/module/firmware_class/parameters/path` 为 `/mnt/alpine/lib/firmware` 且 `/lib/firmware/qca/crbtfw01.tlv` / `crnv01.bin` 就绪，重绑 `serial0-0` 后通过 `bluetoothctl` 的 `menu mgmt` -> `select 0` -> `public-addr <MAC>` 激活。
+- **`#17` 内核子系统默认状态**：
+  - 显示（`msm_drm` + `sofef00m-m1973` + 纯 `modesetting`）、Wi-Fi（`WCN3998` / `remoteproc0` + `ath10k_snoc` + `wpa_supplicant` + `nm-applet`）与蓝牙（`qcom,wcn3998-bt` BT 5.0 + `blueman-applet`）均已集成进 `start_services.sh` 自动启动（分别可用 `ENABLE_MSM_DRM=0` / `ENABLE_WIFI=0` / `ENABLE_BT=0` 禁用）。
+  - Wi-Fi 关键前提：`extract_firmware.sh` 会从只读 `/dev/sde4` 复制真机 `bdwlan.bin` → `/lib/firmware/ath10k/WCN3990/hw1.0/board.bin` 并**删除**不兼容的 `board-2.bin` / `board-2.bin.zst`（排错日志见 `/tmp/wifi_init.log`）。未连接热点前托盘 `nm-applet` 会显示红叉断开图标，点击控制中心「Wi-Fi」磁贴即可一键选网连接。
+  - 蓝牙 5.0 若需手动重新初始化：确保 `/sys/module/firmware_class/parameters/path` 为 `/mnt/alpine/lib/firmware` 且 `/lib/firmware/qca/crbtfw21.tlv` / `crnv21.bin` 就绪，重绑 `serial0-0` 后通过 `bluetoothctl` 的 `menu mgmt` -> `select 0` -> `public-addr <MAC>` 激活（排错日志见 `/tmp/bt_init.log`）。
 
 ## 4. 常见排错
 

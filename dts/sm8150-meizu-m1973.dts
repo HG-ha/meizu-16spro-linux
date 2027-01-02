@@ -160,9 +160,9 @@
 		pinctrl-0 = <&display_panel_avdd_eldo_default>;
 	};
 
-	/* WCN3990 Wi-Fi/BT PMU power sequencer (matches sm8150-hdk.dts) */
-	wcn3990-pmu {
-		compatible = "qcom,wcn3990-pmu";
+	/* WCN3998 Wi-Fi/BT PMU power sequencer (matches sm8150-hdk.dts) */
+	wcn3998-pmu {
+		compatible = "qcom,wcn3998-pmu";
 
 		pinctrl-0 = <&sw_ctrl_default>;
 		pinctrl-names = "default";
@@ -552,7 +552,7 @@
 	status = "okay";
 
 	bluetooth {
-		compatible = "qcom,wcn3990-bt";
+		compatible = "qcom,wcn3998-bt";
 
 		vddio-supply = <&vreg_pmu_io>;
 		vddxo-supply = <&vreg_pmu_xo>;

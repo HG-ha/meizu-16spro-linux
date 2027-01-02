@@ -43,8 +43,19 @@ set_xfconf_uint() {
 
 if [ "$MODE" = "--post" ]; then
     # Post-session launcher only (panel/wm/desktop already started with preseeded XML!)
+    # Wait for xfsettingsd to publish Xft.dpi: 256 before spawning xfce4-terminal so
+    # --geometry=60x21 computes at 256 DPI (~932x804) instead of 96 DPI (~392x322)!
+    for _ in $(seq 1 30); do
+        if command -v xrdb >/dev/null 2>&1; then
+            xrdb -query 2>/dev/null | grep -qi 'Xft\.dpi:[[:space:]]*256' && break
+        else
+            pgrep -x xfsettingsd >/dev/null 2>&1 && break
+        fi
+        sleep 0.2
+    done
+    sleep 0.2
     if ! pgrep -x xfce4-terminal >/dev/null 2>&1; then
-        xfce4-terminal --working-directory=/root --default-working-directory=/root --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "/bin/bash -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec /bin/bash -i'" >/dev/null 2>&1 &
+        xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "/bin/bash -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec /bin/bash -i'" >/dev/null 2>&1 &
     fi
     if ls /sys/class/net/wl* >/dev/null 2>&1; then
         if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
@@ -977,12 +988,12 @@ if [ "$MODE" = "--preseed" ]; then
 Version=1.0
 Type=Application
 Name=终端
-Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --command="/bin/bash -l"
+Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --command="/bin/bash -l"
 Path=/root
 Icon=/usr/share/icons/meizu-ink/terminal.svg
 Terminal=false
 EOF
-    [ -f /usr/share/applications/xfce4-terminal.desktop ] && sed -i 's|^Exec=xfce4-terminal.*|Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --command="/bin/bash -l"|' /usr/share/applications/xfce4-terminal.desktop 2>/dev/null || true
+    [ -f /usr/share/applications/xfce4-terminal.desktop ] && sed -i 's|^Exec=xfce4-terminal.*|Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --command="/bin/bash -l"|' /usr/share/applications/xfce4-terminal.desktop 2>/dev/null || true
 
     cat >/root/.config/xfce4/panel/launcher-14/m1973-files.desktop <<'EOF'
 [Desktop Entry]
@@ -1253,7 +1264,7 @@ XMLPM
   <property name="color-background" type="string" value="#0B0B0C"/>
   <property name="color-cursor" type="string" value="#C84B31"/>
   <property name="font-name" type="string" value="DejaVu Sans Mono 7"/>
-  <property name="misc-default-geometry" type="string" value="54x22+40+120"/>
+  <property name="misc-default-geometry" type="string" value="60x21+72+120"/>
   <property name="scrolling-bar" type="string" value="TERMINAL_SCROLLBAR_NONE"/>
   <property name="misc-menubar-default" type="bool" value="false"/>
   <property name="misc-borders-default" type="bool" value="true"/>
@@ -1265,6 +1276,13 @@ XMLPM
   <property name="command-login-shell" type="bool" value="true"/>
 </channel>
 XMLTERM
+    # Seed .Xresources so frame-1 X11 / XFCE4 apps see 256 DPI before xfsettingsd finishes
+    cat >/root/.Xresources <<'XRES'
+Xft.dpi: 256
+Xft.antialias: 1
+Xft.hintstyle: hintslight
+Xft.rgba: none
+XRES
     echo "RICE_PRESEED_OK"
     exit 0
 fi
@@ -1388,13 +1406,13 @@ cat >/root/.config/xfce4/panel/launcher-13/m1973-terminal.desktop <<'EOF'
 Version=1.0
 Type=Application
 Name=终端
-Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --command="/bin/bash -l"
+Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --command="/bin/bash -l"
 Path=/root
 Icon=/usr/share/icons/meizu-ink/terminal.svg
 Terminal=false
 EOF
 if [ -f /usr/share/applications/xfce4-terminal.desktop ]; then
-    sed -i 's|^Exec=xfce4-terminal.*|Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --command="/bin/bash -l"|' /usr/share/applications/xfce4-terminal.desktop 2>/dev/null || true
+    sed -i 's|^Exec=xfce4-terminal.*|Exec=xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --command="/bin/bash -l"|' /usr/share/applications/xfce4-terminal.desktop 2>/dev/null || true
 fi
 
 cat >/root/.config/xfce4/panel/launcher-14/m1973-files.desktop <<'EOF'
@@ -1527,7 +1545,7 @@ xfdesktop --display=:0 >/dev/null 2>&1 &
 xfce4-panel >/dev/null 2>&1 &
 sleep 1.2
 xfdesktop --reload >/dev/null 2>&1 || true
-xfce4-terminal --working-directory=/root --default-working-directory=/root --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "$SHELL_BIN -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec $SHELL_BIN -i'" >/dev/null 2>&1 &
+xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "$SHELL_BIN -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec $SHELL_BIN -i'" >/dev/null 2>&1 &
 
 # Conditional nm-applet: only launch when a real wireless iface (wlan*) exists,
 # avoiding the jarring red-X wired icon mistaken for VPN!

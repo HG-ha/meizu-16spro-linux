@@ -78,14 +78,14 @@ reserved-memory:
 | 供电 | `vddio` = TLMM `GPIO 41`（`1.8V`，高有效）；`vci` = TLMM `GPIO 42`（`3.0V`，高有效） |
 | 控制引脚 | `reset` = TLMM `GPIO 6`（`<1 10, 0 10, 1 10>`，Linux DTS 配 `GPIO_ACTIVE_LOW`）；`te` = TLMM `GPIO 8`（`mdp_vsync`） |
 | 背光 / 息屏 | DCS `0x51`（大端 `0..1023`，`0x53 0x28`）；息屏 `0x28`（20ms）+ `0x10`（120ms） |
-| 主线驱动 | `patches/0001-drm-panel-sofef00-add-meizu-m1973.patch`（`samsung,sofef00m-m1973`，`#19`/`#16` 已实机验证：`card1-DSI-1` `1080×2232`、`ae94000.dsi.0` `0..1023` 背光调节、`bl_power=4` & `fb0/blank=4` 真硬件息屏/唤醒均 `rc=0` 且无 `underrun`/`flip_done` 超时；仅切换期有一组无害 `cont_splash` `0x9c000400` SMMU context fault） |
+| 主线驱动 | `patches/0001-drm-panel-sofef00-add-meizu-m1973.patch`（`samsung,sofef00m-m1973`，`#17` 已随冷启动默认自动加载验证：`card1-DSI-1` `1080×2232` + 纯 `modesetting`、`ae94000.dsi.0` `0..1023` 背光调节、`bl_power=4` & `fb0/blank=4` 真硬件息屏/唤醒均 `rc=0` 且无 `underrun`/`flip_done` 超时；仅切换期有一组无害 `cont_splash` `0x9c000400` SMMU context fault） |
 
 ## 8. 其余外设审计（来自 `dtbo_4.dts` + 只读固件分区盘点）
 
 | 子系统 | 硬件芯片 / 节点 | 固件位置 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| Wi-Fi | Qualcomm `WCN3998` (`18800000.wifi`, `chip_id 0x30224`) | `/dev/sde4` `wlanmdsp.mbn` + `bdwlan.*` | `#16` 无 `msm` 干扰下已跑通 `rmtfs`+`tqftpserv`+`remoteproc0` 与 QMI 握手（`chip_id 0x30224`、`fw_version 0x30050ad0`、46 个 QRTR 服务上线，`wcn3990-pmu` 5 路供电均 `use=1`，`tqftpserv` 未收到 `wlanmdsp`/`bdwlan` 请求，`board-2.bin` 含 `30224` 变体 `Xiaomi_raphael`/`Qualcomm_sm8150hdk`）；但 3.3s 后 `wlan_process` 报 `WCSS_WLAN1_GDSCR.PWR_ON` 超时，重试报 `CCPM: SRPLL lock failed`，且恢复循环易诱发 `rpmh_write_batch` / `RCU stall`。当前默认 `ENABLE_MODEM=0` |
-| 蓝牙 | Qualcomm `WCN3998` Cherokee (`uart13`, `hci0`, `SOC 0x40010224`) | `/dev/sde5` `crbtfw21.tlv` / `crnv21.bin`（回退 Alpine `linux-firmware-qca` `.zst`） | **已实机验证可用（蓝牙 5.0 `Version: 0x09`）✅**：`qcom,wcn3990-bt` 对 `0x40010224` 按 `rom_ver=0x01` 请求 `qca/crbtfw01.tlv` + `crnv01.bin`（已由 `extract_firmware.sh` 自动映射）；冷启动 `t=12s` 后解绑重绑 `serial0-0` 完成 `QCA setup on UART is completed`，通过 `bluetoothctl menu mgmt` 写入由 `androidboot.serialno` SHA-256 派生的唯一 LAA MAC 即可上线并实时扫描附近 BT/BLE 设备（16 广播实例、1M/2M PHY） |
+| Wi-Fi | Qualcomm `WCN3998` (`18800000.wifi`, `qmi-chip-id 0x30224`, `board-id 0xff`) | `/dev/sde4` `wlanmdsp.mbn` + `bdwlan.bin` → `board.bin` + `modem.mdt/b*` | **已实机验证可用（2.4 GHz / 5 GHz）✅**：根因已定位为 Alpine `board-2.bin.zst` 的通用 `bus=snoc,qmi-board-id=ff`（WCN3990）导致 `wlan_process` 报 `WCSS_WLAN1_GDSCR.PWR_ON` / `CCPM: SRPLL lock failed`。移除 `board-2.bin*` 后强制加载真机 `bdwlan.bin` → `board.bin`，`start_services.sh` 冷启动自动拉起 `qcom_q6v5_pas` + `tqftpserv` + `rmtfs -r -P -s` + `remoteproc0` + `ath10k_snoc` + `wpa_supplicant` + `nm-applet`，实测扫描到 23 个真实 2.4/5 GHz 热点（含 `1170 Mbit/s` 5 GHz） |
+| 蓝牙 | Qualcomm `WCN3998` Cherokee (`uart13`, `hci0`, `SOC 0x40010224`) | `/dev/sde5` `crbtfw21.tlv` / `crnv21.bin`（回退 Alpine `linux-firmware-qca` `.zst`） | **已实机验证可用（原生蓝牙 5.0 `Version: 0x09`）✅**：DTS 已切换到上游 `qcom,wcn3998-pmu` / `qcom,wcn3998-bt`，`btqca.c` 原生按 `rom_ver=0x21` 加载 `qca/crbtfw21.tlv` + `crnv21.bin`（无需再改名为 `01`）；冷启动 `t=12s` 重绑 `serial0-0` 并通过 `bluetoothctl menu mgmt` 写入基于 `androidboot.serialno` SHA-256 派生的稳定 LAA MAC（`8A:C1:BD:3A:32:18`），自动拉起 `blueman-applet` / `blueman-tray` |
 | GPU | Adreno 640 | `/dev/sda20` `a640_gmu.bin`, `a640_zap.*` | `msm.ko` 已编入，待与显示子系统联调 |
 | 视频编解码 | Qualcomm Venus | `/dev/sde4` `venus.mdt/b*` | `venus-core/dec/enc.ko` + `videocc-sm8150.ko` 已编入，待 DTS 启用验证 |
 | 音频 | 双 **Cirrus `CS35L41`**（`spi8`）+ `AQT1000` + `WSA881x` + `ADSP` | `/dev/sda20` `cs35l41-*.wmfw/.bin` + `/dev/sde4` `adsp.*` | 未适配（无 ALSA 声卡节点） |
@@ -96,7 +96,7 @@ reserved-memory:
 | 充电与电量计 | `SMB1390` / `SMB1355` + PM8150B FG（`3600 mAh`） | — | 当前用 PM8150B ADC (`vbat_sns`/`usb_in_v_div_16`) 实时估算 %；标准 Fuel Gauge / 快充未接入 |
 | 传感器 / 自动旋转 | `SLPI` 协处理器 | `/dev/sde4` `slpi.mdt/b*` | 未接入（无 IIO 加速度计，已支持手动四向旋转） |
 | 深度休眠 | `cpuidle` / Suspend-to-RAM | — | 当前 `cpuidle.off=1` 保障稳定 |
-| 蜂窝基带 | `MPSS` (`remoteproc_mpss`) | `/dev/sde4` `modem.mdt/b*` | `#19` DTS 已设为 `okay`（因 `qcom_q6v5_pas=m`，开机不自启） |
+| 蜂窝基带 | `MPSS` (`remoteproc_mpss`) | `/dev/sde4` `modem.mdt/b*` | `#17` 冷启动已由 `wifi-init` 自动拉起 `remoteproc0`（`running`）以服务 WCN3998 Wi-Fi QMI；蜂窝数据拨号未适配 |
 | 温度监测 | 27 路 thermal zone | 内核内置 | **已就绪**（CPU/GPU/WLAN/PMIC 实时温度） |
 
 ## 9. Bootloader (`M1971` ABL) 已知特性
@@ -105,4 +105,4 @@ reserved-memory:
 - `fastboot reboot recovery` 会忽略参数并直接重启进 Android。
 - Flyme 启动时会运行 `flash_recovery` 服务，可能将 `/dev/sda13` 还原为官方 recovery（需 Magisk 防还原模块保护）。
 - **进入 Linux 方式**：关机或重启瞬间，**先按住「音量+」不放，再按电源键**，看到企鹅画面后松开。
-- **`重启 Linux` 按钮（已实机验证 ✅）**：通过 ARM64 `SYS_reboot(RESTART2, "recovery")` 写入 PM8150 PON `mode-recovery = <0x1>`，实测 **8 秒**内无需按「音量+」直接重启回到 Linux `#16`。
+- **`重启 Linux` 按钮（已实机验证 ✅）**：通过 ARM64 `SYS_reboot(RESTART2, "recovery")` 写入 PM8150 PON `mode-recovery = <0x1>`，实测无需按「音量+」直接冷重启回到 Linux `#17`（约 6–8 秒）。
