@@ -190,6 +190,17 @@ fi
             fi
             bluetoothctl power on >/dev/null 2>&1 || true
             echo "[bt-init] list: $(bluetoothctl list 2>/dev/null | tr '\n' ' ')"
+            if bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
+                export DISPLAY=:0 HOME=/root XDG_RUNTIME_DIR=/tmp/runtime-root
+                XPID=$(pidof xfce4-session 2>/dev/null | awk '{print $1}')
+                if [ -n "$XPID" ] && [ -r "/proc/$XPID/environ" ]; then
+                    BUS=$(tr '\0' '\n' < "/proc/$XPID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -n1 | cut -d= -f2-)
+                    [ -n "$BUS" ] && export DBUS_SESSION_BUS_ADDRESS="$BUS"
+                fi
+                if command -v blueman-applet >/dev/null 2>&1 && ! pgrep -x blueman-applet >/dev/null 2>&1; then
+                    nohup blueman-applet >/tmp/blueman-applet.log 2>&1 &
+                fi
+            fi
         fi
     fi
 ) &

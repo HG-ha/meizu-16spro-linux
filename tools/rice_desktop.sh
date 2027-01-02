@@ -963,6 +963,15 @@ if [ "$MODE" = "--preseed" ]; then
         printf '[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nHidden=true\n' > /root/.local/share/applications/xfce4-mail-reader.desktop
     fi
 
+    # Prevent /etc/xdg/autostart from spawning red-X nm-applet before Wi-Fi exists or early blueman before BT wakes
+    mkdir -p /root/.config/autostart
+    if ! ls /sys/class/net/wl* >/dev/null 2>&1; then
+        printf '[Desktop Entry]\nType=Application\nHidden=true\n' > /root/.config/autostart/nm-applet.desktop
+    else
+        rm -f /root/.config/autostart/nm-applet.desktop
+    fi
+    printf '[Desktop Entry]\nType=Application\nHidden=true\n' > /root/.config/autostart/blueman.desktop
+
     cat >/root/.config/xfce4/panel/launcher-13/m1973-terminal.desktop <<'EOF'
 [Desktop Entry]
 Version=1.0
@@ -1236,6 +1245,26 @@ XMLTH
   </property>
 </channel>
 XMLPM
+
+    cat >"$XML_DIR/xfce4-terminal.xml" <<'XMLTERM'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-terminal" version="1.0">
+  <property name="color-foreground" type="string" value="#E6E5E0"/>
+  <property name="color-background" type="string" value="#0B0B0C"/>
+  <property name="color-cursor" type="string" value="#C84B31"/>
+  <property name="font-name" type="string" value="DejaVu Sans Mono 7"/>
+  <property name="misc-default-geometry" type="string" value="54x22+40+120"/>
+  <property name="scrolling-bar" type="string" value="TERMINAL_SCROLLBAR_NONE"/>
+  <property name="misc-menubar-default" type="bool" value="false"/>
+  <property name="misc-borders-default" type="bool" value="true"/>
+  <property name="misc-resize-on-zoom" type="bool" value="false"/>
+  <property name="misc-mouse-wheel-zoom" type="bool" value="true"/>
+  <property name="misc-rewrap-on-resize" type="bool" value="true"/>
+  <property name="use-default-working-dir" type="bool" value="true"/>
+  <property name="default-working-dir" type="string" value="/root"/>
+  <property name="command-login-shell" type="bool" value="true"/>
+</channel>
+XMLTERM
     echo "RICE_PRESEED_OK"
     exit 0
 fi
