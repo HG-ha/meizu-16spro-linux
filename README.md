@@ -51,7 +51,7 @@
 
 | 维度 | 核心能力 |
 | :--- | :--- |
-| **脱离电脑直进桌面** | `262.31 MiB` `xz` SquashFS 精简桌面（`rootfs.sqfs`）存放在未加密 `/dev/sda14`（`cache`），`tmpfs` overlay 层提供 `2 GB` 可写运行空间、重启洁净如新；也支持独立 `LABEL=m1973-linux` ext4 分区完整持久化 |
+| **脱离电脑直进桌面** | `262.30 MiB` `xz` SquashFS 精简桌面（`rootfs.sqfs`）存放在未加密 `/dev/sda14`（`cache`），`tmpfs` overlay 层提供 `2 GB` 可写运行空间、重启洁净如新；也支持独立 `LABEL=m1973-linux` ext4 分区完整持久化 |
 | **仪式感开机闪屏** | `initramfs/splash.fb.gz`（仅 `45.9 KB`），`0.03s` 直绘 `1080×2232` 纯黑 AMOLED 闪屏，分段真实进度条（`12→56%` 挂载 → `64→96%` 服务与桌面初始化），在 Xorg 接管 `/dev/fb0` 前干净收尾 |
 | **「玄墨 · 石墨」中文移动 UI** | Leica / Braun 极简美学：纯黑 `#000000` 融边、`#ECEBE6` 暖白排版、单点 `#C84B31` 朱砂点缀、16 枚单色 `meizu-ink` SVG、全简体中文 15 项精简 `应用` 菜单（含 `实用工具` / `系统设置` / `高级设置`）、右上角统一 OLED Wi-Fi/蓝牙/电量托盘图标（直达自研设置面板）、GTK3/GTK4（`file-roller`）纯黑适配与 `Thunar` 列表视图 |
 | **手机级触控手势** | Goodix GT9886 I2C Doze 解锁（`0x30F0=0xAA`）+ `uinput` 10 指 MT Protocol B：`20px` 点击防抖锚点、**长按 550ms 右键菜单**、**双指轻点右键**、**双指自然滚动**、Thunar 单击打开、`36px / 450ms` 双击容差 |
@@ -73,10 +73,10 @@
 | 实体按键 | `pm8941_pwrkey` / `resin` / `gpio-keys` | ✅ | 短按息屏 / 长按菜单 / 音量 HUD / 组合键键盘 |
 | 电池电压 / 充电 | `pm8150b_adc` (`vbat_sns`, `usb_in`) | ✅ | 实测 `4.23V` / `4.49V` USB 输入实时显示 |
 | 温度监控 | `qcom-spmi-temp-alarm` + TSENS | ✅ | 27 路 SoC / PMIC 实时温区 |
-| 免分区直进桌面 | `/dev/sda14` (`cache`) SquashFS + overlay | ✅ | `262.31 MiB` `xz`（SHA-256 `e8374f61...`），余 `201.5 MiB`，脱离电脑直进 |
+| 免分区直进桌面 | `/dev/sda14` (`cache`) SquashFS + overlay | ✅ | `262.30 MiB` `xz`（SHA-256 `559856cf...`），余 `201.5 MiB`，脱离电脑直进 |
 | `rmtfs` / MPSS | `rmtfs_mem@9fa00000` + `modem.mdt` | ✅ | `/dev/qcom_rmtfs_mem1` 就绪，`remoteproc0` 开机自动拉起 |
-| Wi-Fi | `WCN3998` (`ath10k_snoc` + `bdwlan.b55`) | 🚧 | 可稳定扫描 23 个 2.4/5 GHz 热点；全 phymode 关联目前返回 `vdev-start-response -1`（待核查 Flyme 原厂 BDF / MAC） |
-| 蓝牙 | `qcom,wcn3998-bt` (`uart13`, `hci0`) | ✅ | 原生加载 `crbtfw21.tlv`/`crnv21.bin`，BT 5.0（`Version: 0x09`）+ 稳定 LAA MAC + 自研 `bt_settings.sh`（待消除冷启动 `t=12s` PMU 竞态） |
+| Wi-Fi | `WCN3998` (`ath10k_snoc` + `bdwlan.bin`) | ✅ | 2.4 / 5 GHz VHT80（实测 **`585 MBit/s`、`0%` 丢包、HTTPS `200` `0.074s`**）；通过 [0001-ath10k-wcn3990-precreate-bss-peer.patch](patches/0001-ath10k-wcn3990-precreate-bss-peer.patch) 在 STA `vdev_start` 前预建并复用 `WMI_PEER_TYPE_BSS` peer，含 `LC_ALL=C` 顶栏三弧图标与自动 NTP 对时 |
+| 蓝牙 | `qcom,wcn3998-bt` (`uart13`, `hci0`) | ✅ | 原生加载 `crbtfw21.tlv`/`crnv21.bin`，BT 5.0（`Version: 0x09`）+ 稳定 LAA MAC（`8A:C1:BD:3A:32:18`）+ PMU 上电竞态自动重绑重试 + 自研 `bt_settings.sh` |
 | GPU / 音频 / 传感 / 快充 | Adreno 640 / Venus / `CS35L41` / `SLPI` / `AW8697` | ⏳ | 规划中（见 [docs/ROADMAP.md](docs/ROADMAP.md)） |
 
 ---

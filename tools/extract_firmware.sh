@@ -28,20 +28,16 @@ if [ -b /dev/sde4 ] && mount -o ro /dev/sde4 "$MODEM_MNT" 2>/dev/null; then
         cp -f "$IMG/wlanmdsp.mbn" "$TARGET/lib/firmware/qcom/sm8150/"
         echo "[fw] copied wlanmdsp.mbn"
     fi
-    if [ -f "$IMG/bdwlan.b55" ] || [ -f "$IMG/bdwlan.bin" ]; then
-        # Test bdwlan.b55 first (only stock BDF carrying the d04a header matching
-        # sm8150hdk/raphael WCN3998 vdev-start firmware; fallback to bdwlan.bin).
-        if [ -f "$IMG/bdwlan.b55" ]; then
-            BDF_SRC="bdwlan.b55"
-        else
-            BDF_SRC="bdwlan.bin"
-        fi
+    if [ -f "$IMG/bdwlan.bin" ]; then
+        # Confirmed from live Flyme dmesg: Board ID=0xff falls back to bdwlan.bin
+        # (Board ver: 11 -> byte 12 = 0x11).
+        BDF_SRC="bdwlan.bin"
         cp -f "$IMG/$BDF_SRC" "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0/board.bin" 2>/dev/null || true
         cp -f "$IMG/bdwlan."* "$TARGET/lib/firmware/qcom/sm8150/" 2>/dev/null || true
         # CRITICAL on m1973 (WCN3998, qmi-chip-id=0x30224, board-id=0xff):
         # Upstream board-2.bin.zst has a generic 'bus=snoc,qmi-board-id=ff' entry for WCN3990
         # that crashes wlan_process (WCSS_WLAN1_GDSCR.PWR_ON / CCPM SRPLL lock failed).
-        # Removing board-2.bin* forces ath10k_snoc to load our chosen stock board.bin!
+        # Removing board-2.bin* forces ath10k_snoc to load real stock bdwlan.bin!
         rm -f "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin" \
               "$TARGET/lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin.zst"
         echo "[fw] copied stock $BDF_SRC -> board.bin (removed incompatible board-2.bin*)"

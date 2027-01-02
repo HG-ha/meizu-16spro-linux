@@ -52,11 +52,13 @@ def probe_hardware():
         wlan_txt = "已上线 · WCN3998（未连接）"
         wlan_st = "ok"
         try:
+            c_env = dict(os.environ, LC_ALL="C", LANG="C")
             out = subprocess.check_output(
-                ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"], text=True, stderr=subprocess.DEVNULL, timeout=2
+                ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"],
+                text=True, stderr=subprocess.DEVNULL, timeout=2, env=c_env,
             )
             for ln in out.splitlines():
-                if ln.startswith("yes:"):
+                if ln.startswith(("yes:", "是:")):
                     ssid = ln.split(":", 1)[1].strip()
                     wlan_txt = f"已连接 · {ssid}" if ssid else "已连接 · WCN3998"
                     break

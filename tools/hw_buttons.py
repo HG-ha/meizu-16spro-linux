@@ -246,11 +246,13 @@ def read_wifi_short_status():
     if not ifaces:
         return "驱动适配中"
     try:
+        c_env = dict(os.environ, LC_ALL="C", LANG="C")
         out = subprocess.check_output(
-            ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"], text=True, stderr=subprocess.DEVNULL, timeout=2
+            ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"],
+            text=True, stderr=subprocess.DEVNULL, timeout=2, env=c_env,
         )
         for ln in out.splitlines():
-            if ln.startswith("yes:"):
+            if ln.startswith(("yes:", "是:")):
                 ssid = ln.split(":", 1)[1].strip()
                 return ssid[:10] if ssid else "已连接"
     except Exception:
@@ -1279,20 +1281,22 @@ def run_ui():
         return False
 
     def poll_wireless_worker():
+        c_env = dict(os.environ, LC_ALL="C", LANG="C")
         while True:
             wst, wlvl = "absent", 0
             try:
                 ifaces = [n for n in os.listdir("/sys/class/net") if n.startswith(("wl", "wlan"))]
                 if ifaces:
                     p = subprocess.run(["nmcli", "radio", "wifi"], stdin=subprocess.DEVNULL,
-                                       capture_output=True, text=True, timeout=3)
-                    if p.returncode == 0 and "enabled" in (p.stdout or "").lower():
+                                       capture_output=True, text=True, timeout=3, env=c_env)
+                    rtxt = (p.stdout or "").strip().lower()
+                    if p.returncode == 0 and ("enabled" in rtxt or "已启用" in rtxt):
                         wst = "disconnected"
                         pw = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SIGNAL", "dev", "wifi"],
-                                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=4)
+                                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=4, env=c_env)
                         if pw.returncode == 0:
                             for ln in (pw.stdout or "").splitlines():
-                                if ln.startswith("yes:"):
+                                if ln.startswith(("yes:", "是:")):
                                     try:
                                         s = int(ln.split(":", 1)[1].strip())
                                     except ValueError:

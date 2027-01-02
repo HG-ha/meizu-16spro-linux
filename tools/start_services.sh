@@ -208,6 +208,17 @@ fi
             nmcli radio wifi on >/dev/null 2>&1 || true
             # Top-right Wi-Fi icon is now rendered natively by hw_buttons.py (unified with wifi_settings.sh)
             pkill -x nm-applet 2>/dev/null || true
+            # Auto-sync clock once Wi-Fi acquires a default route (Alpine may lack active nm-dispatcher)
+            if command -v ntpd >/dev/null 2>&1; then
+                (
+                    for _ in $(seq 1 120); do
+                        if ip route show default dev wlan0 2>/dev/null | grep -q '^default '; then
+                            ntpd -q -n -p ntp.aliyun.com -p pool.ntp.org >/tmp/ntp.log 2>&1 && break
+                        fi
+                        sleep 5
+                    done
+                ) &
+            fi
         else
             echo "[wifi-init] wlan0 did not appear"
         fi
@@ -242,7 +253,18 @@ fi
         printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/unbind 2>/dev/null || true
         sleep 0.5
         printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/bind 2>/dev/null || true
-        sleep 2.4
+        sleep 3.0
+        # Wait briefly if wifi_init PMU rails were still settling during first rebind (avoids -84 TLV mismatch)
+        if command -v bluetoothctl >/dev/null 2>&1 && ! bluetoothctl list 2>/dev/null | grep -q '^Controller '; then
+            if ! bluetoothctl -- mgmt.extinfo 2>/dev/null | grep -q 'Unconfigured controller'; then
+                echo "[bt-init] retrying serial0-0 bind after PMU settle..."
+                sleep 4.0
+                printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/unbind 2>/dev/null || true
+                sleep 0.6
+                printf '%s' serial0-0 > /sys/bus/serial/drivers/hci_uart_qca/bind 2>/dev/null || true
+                sleep 3.2
+            fi
+        fi
         if command -v bluetoothctl >/dev/null 2>&1; then
             if bluetoothctl -- mgmt.extinfo 2>/dev/null | grep -q 'Unconfigured controller'; then
                 SER=$(tr ' ' '\n' < /proc/cmdline 2>/dev/null | grep '^androidboot.serialno=' | head -n1 | cut -d= -f2)

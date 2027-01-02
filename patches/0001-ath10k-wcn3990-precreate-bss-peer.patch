@@ -1,0 +1,132 @@
+Subject: [PATCH] wifi: ath10k: pre-create BSS peer before STA vdev_start on WCN3990/WCN3998
+
+Stock Meizu 16s Pro (m1973) WCN3998 firmware (WLAN.HL.3.0-02768-QCAHLSWMTPLZ-1.212629.1)
+rejects STA WMI_VDEV_START_REQUEST_CMDID with status 0xffffffff unless the
+WMI_PEER_TYPE_BSS peer for vif->bss_conf.bssid already exists.
+
+Pre-create that BSS peer before sending WMI_VDEV_START_REQUEST_CMDID on
+ATH10K_HW_WCN3990, reuse it inside ath10k_sta_state(NOTEXIST -> NONE) to avoid
+the duplicate-peer firmware assertion (wlan_peer.c:wlan_trace_exist_peer_info:355),
+and delete it cleanly on start failure or chanctx unassign if never claimed.
+
+---
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -1510,6 +1510,8 @@
+ {
+ 	struct ath10k *ar = arvif->ar;
+ 	struct wmi_vdev_start_request_arg arg = {};
++	bool precreated_bss_peer = false;
++	u8 pre_bssid[ETH_ALEN] = {};
+ 	int ret = 0;
+ 
+ 	lockdep_assert_held(&ar->conf_mutex);
+@@ -1549,6 +1551,30 @@
+ 		   arg.vdev_id, arg.channel.freq,
+ 		   ath10k_wmi_phymode_str(arg.channel.mode));
+ 
++	if (ar->hw_rev == ATH10K_HW_WCN3990 && !restart &&
++	    arvif->vdev_type == WMI_VDEV_TYPE_STA &&
++	    is_valid_ether_addr(arvif->vif->bss_conf.bssid)) {
++		struct ath10k_peer *existing;
++
++		ether_addr_copy(pre_bssid, arvif->vif->bss_conf.bssid);
++		spin_lock_bh(&ar->data_lock);
++		existing = ath10k_peer_find(ar, arvif->vdev_id, pre_bssid);
++		spin_unlock_bh(&ar->data_lock);
++		if (!existing) {
++			ret = ath10k_peer_create(ar, arvif->vif, NULL, arvif->vdev_id,
++						 pre_bssid, WMI_PEER_TYPE_BSS);
++			if (ret) {
++				ath10k_warn(ar, "failed to pre-create BSS peer %pM on vdev %u: %d\n",
++					    pre_bssid, arvif->vdev_id, ret);
++				return ret;
++			}
++			precreated_bss_peer = true;
++			ath10k_dbg(ar, ATH10K_DBG_MAC,
++				   "mac vdev %u pre-created BSS peer %pM before vdev start\n",
++				   arvif->vdev_id, pre_bssid);
++		}
++	}
++
+ 	if (restart)
+ 		ret = ath10k_wmi_vdev_restart(ar, &arg);
+ 	else
+@@ -1557,6 +1583,8 @@
+ 	if (ret) {
+ 		ath10k_warn(ar, "failed to start WMI vdev %i: %d\n",
+ 			    arg.vdev_id, ret);
++		if (precreated_bss_peer)
++			ath10k_peer_delete(ar, arvif->vdev_id, pre_bssid);
+ 		return ret;
+ 	}
+ 
+@@ -1565,6 +1593,8 @@
+ 		ath10k_warn(ar,
+ 			    "failed to synchronize setup for vdev %i restart %d: %d\n",
+ 			    arg.vdev_id, restart, ret);
++		if (precreated_bss_peer)
++			ath10k_peer_delete(ar, arvif->vdev_id, pre_bssid);
+ 		return ret;
+ 	}
+ 
+@@ -7567,14 +7597,27 @@
+ 			}
+ 		}
+ 
+-		ret = ath10k_peer_create(ar, vif, sta, arvif->vdev_id,
+-					 sta->addr, peer_type);
+-		if (ret) {
+-			ath10k_warn(ar, "failed to add peer %pM for vdev %d when adding a new sta: %i\n",
+-				    sta->addr, arvif->vdev_id, ret);
+-			ath10k_mac_dec_num_stations(arvif, sta);
+-			kfree(arsta->tx_stats);
+-			goto exit;
++		spin_lock_bh(&ar->data_lock);
++		peer = ath10k_peer_find(ar, arvif->vdev_id, sta->addr);
++		if (ar->hw_rev == ATH10K_HW_WCN3990 && peer && !peer->sta && !sta->tdls &&
++		    arvif->vdev_type == WMI_VDEV_TYPE_STA) {
++			peer->vif = vif;
++			peer->sta = sta;
++			spin_unlock_bh(&ar->data_lock);
++			ath10k_dbg(ar, ATH10K_DBG_STA,
++				   "mac vdev %u reused pre-created BSS peer %pM\n",
++				   arvif->vdev_id, sta->addr);
++		} else {
++			spin_unlock_bh(&ar->data_lock);
++			ret = ath10k_peer_create(ar, vif, sta, arvif->vdev_id,
++						 sta->addr, peer_type);
++			if (ret) {
++				ath10k_warn(ar, "failed to add peer %pM for vdev %d when adding a new sta: %i\n",
++					    sta->addr, arvif->vdev_id, ret);
++				ath10k_mac_dec_num_stations(arvif, sta);
++				kfree(arsta->tx_stats);
++				goto exit;
++			}
+ 		}
+ 
+ 		spin_lock_bh(&ar->data_lock);
+@@ -9089,6 +9132,23 @@
+ 		arvif->is_up = false;
+ 	}
+ 
++	if (ar->hw_rev == ATH10K_HW_WCN3990 &&
++	    arvif->vdev_type == WMI_VDEV_TYPE_STA &&
++	    is_valid_ether_addr(vif->bss_conf.bssid)) {
++		struct ath10k_peer *orphan;
++		bool del_orphan = false;
++		u8 obssid[ETH_ALEN];
++
++		ether_addr_copy(obssid, vif->bss_conf.bssid);
++		spin_lock_bh(&ar->data_lock);
++		orphan = ath10k_peer_find(ar, arvif->vdev_id, obssid);
++		if (orphan && !orphan->sta)
++			del_orphan = true;
++		spin_unlock_bh(&ar->data_lock);
++		if (del_orphan)
++			ath10k_peer_delete(ar, arvif->vdev_id, obssid);
++	}
++
+ 	ret = ath10k_vdev_stop(arvif);
+ 	if (ret)
+ 		ath10k_warn(ar, "failed to stop vdev %i: %d\n",
