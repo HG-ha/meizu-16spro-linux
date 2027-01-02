@@ -98,15 +98,21 @@ def get_rotation(now):
 
 
 def map_rotation(rx, ry, rot):
-    """Map raw GT9886 (0..1079, 0..2231) -> (uinput_x, uinput_y, logical_x, logical_y, sw, sh)."""
+    """Map raw GT9886 (0..1079, 0..2231) -> (uinput_x, uinput_y, logical_x, logical_y, sw, sh).
+
+    Matches standard XRandR Coordinate Transformation Matrices:
+      - left  (90° CCW): [0 -1 1; 1 0 0; 0 0 1]  -> (1 - ny, nx)
+      - right (90° CW) : [0 1 0; -1 0 1; 0 0 1]  -> (ny, 1 - nx)
+      - inverted (180°): [-1 0 1; 0 -1 1; 0 0 1] -> (1 - nx, 1 - ny)
+    """
     if rot == "left":
-        lx, ly = ry, MAX_X - rx
+        lx, ly = MAX_Y - ry, rx
         sw, sh = MAX_Y + 1, MAX_X + 1
         ux = int(round(lx * MAX_X / MAX_Y))
         uy = int(round(ly * MAX_Y / MAX_X))
         return max(0, min(MAX_X, ux)), max(0, min(MAX_Y, uy)), lx, ly, sw, sh
     if rot == "right":
-        lx, ly = MAX_Y - ry, rx
+        lx, ly = ry, MAX_X - rx
         sw, sh = MAX_Y + 1, MAX_X + 1
         ux = int(round(lx * MAX_X / MAX_Y))
         uy = int(round(ly * MAX_Y / MAX_X))
