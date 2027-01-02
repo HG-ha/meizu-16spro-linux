@@ -41,10 +41,39 @@ set_xfconf_uint() {
         xfconf-query -c "$ch" -p "$prop" -s "$val" -t int 2>/dev/null || true
 }
 
+show_welcome_once() {
+    local marker_local="/root/.m1973_welcomed"
+    [ -e "$marker_local" ] && return 0
+
+    local show=1
+    if [ -b /dev/sda14 ]; then
+        local mnt="/tmp/.m1973_cw"
+        mkdir -p "$mnt"
+        if mount -t ext4 -o ro /dev/sda14 "$mnt" 2>/dev/null; then
+            if [ -f "$mnt/meizu-linux/rootfs.sqfs" ]; then
+                if [ -f "$mnt/meizu-linux/.welcomed" ]; then
+                    show=0
+                elif mount -o remount,rw "$mnt" 2>/dev/null; then
+                    : > "$mnt/meizu-linux/.welcomed" 2>/dev/null || true
+                    sync 2>/dev/null || true
+                    mount -o remount,ro "$mnt" 2>/dev/null || true
+                fi
+            fi
+            umount "$mnt" 2>/dev/null || true
+        fi
+        rmdir "$mnt" 2>/dev/null || true
+    fi
+
+    : > "$marker_local" 2>/dev/null || true
+    if [ "$show" = "1" ] && ! pgrep -x xfce4-terminal >/dev/null 2>&1; then
+        sleep 0.2
+        xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "${SHELL_BIN:-/bin/bash} -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec ${SHELL_BIN:-/bin/bash} -i'" >/dev/null 2>&1 &
+    fi
+}
+
 if [ "$MODE" = "--post" ]; then
     # Post-session launcher only (panel/wm/desktop already started with preseeded XML!)
-    # Wait for xfsettingsd to publish Xft.dpi: 256 before spawning xfce4-terminal so
-    # --geometry=60x21 computes at 256 DPI (~932x804) instead of 96 DPI (~392x322)!
+    # Brief settle so xfsettingsd publishes Xft.dpi: 256 before any first-boot welcome window opens.
     for _ in $(seq 1 30); do
         if command -v xrdb >/dev/null 2>&1; then
             xrdb -query 2>/dev/null | grep -qi 'Xft\.dpi:[[:space:]]*256' && break
@@ -53,10 +82,8 @@ if [ "$MODE" = "--post" ]; then
         fi
         sleep 0.2
     done
-    sleep 0.2
-    if ! pgrep -x xfce4-terminal >/dev/null 2>&1; then
-        xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "/bin/bash -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec /bin/bash -i'" >/dev/null 2>&1 &
-    fi
+    # Only pop the welcome/cheat-sheet terminal once on first boot; clean wallpaper desktop thereafter.
+    show_welcome_once
     # Unified OLED Wi-Fi & BT status icons are rendered natively by hw_buttons.py
     pkill -x nm-applet 2>/dev/null || true
     pkill -x blueman-applet 2>/dev/null || true
@@ -2092,7 +2119,7 @@ xfdesktop --display=:0 >/dev/null 2>&1 &
 xfce4-panel >/dev/null 2>&1 &
 sleep 1.2
 xfdesktop --reload >/dev/null 2>&1 || true
-xfce4-terminal --working-directory=/root --default-working-directory=/root --geometry=60x21+72+120 --show-borders --title="$OS_NAME · $OS_AUTHOR" -e "$SHELL_BIN -c 'cd /root; fastfetch; echo; echo \"[触控] 单击打开 · 长按右键 · 双指滚动 / 捏合缩放字号\"; echo \"[按键] 短按息屏 · 长按电源菜单 · 音量±唤起键盘\"; echo \"[帮助] 输入 m1973-help 查看速查 · SSH 172.16.42.1\"; exec $SHELL_BIN -i'" >/dev/null 2>&1 &
+show_welcome_once
 
 # Unified OLED Wi-Fi & BT tray icons are rendered natively by hw_buttons.py
 pkill -x nm-applet 2>/dev/null || true
